@@ -362,7 +362,14 @@
               "type": "null"
             }
           ]
-        }
+        },
+        "size": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blockPage": {}
       },
       "required": []
     },
@@ -945,6 +952,13 @@
       },
       "required": []
     },
+    "models.PopupSize": {
+      "x-kotlin": "models.PopupSize",
+      "enum": [
+        "Small",
+        "Regular"
+      ]
+    },
     "models.Position": {
       "x-kotlin": "models.Position",
       "enum": [
@@ -952,7 +966,9 @@
         "TopRight",
         "BottomLeft",
         "BottomRight",
-        "Center"
+        "Center",
+        "Top",
+        "Bottom"
       ]
     },
     "models.Segments": {
@@ -1023,6 +1039,17 @@
               "type": "null"
             }
           ]
+        },
+        "size": {
+          "$ref": "#/definitions/models.PopupSize",
+          "x-kotlin": "PopupSize"
+        },
+        "blockPage": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-kotlin": "Boolean?"
         }
       },
       "required": []

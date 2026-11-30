@@ -4,8 +4,55 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
-### Added
 - `InitOptions.key`: one app key for analytics, popups and contacts (DD-592). The app key of an Analytics integration replaces `popupOptions.publicKey` and `analytics` (`AnalyticsKeys(publicKey, integration)`). `InitOptions(key = "...")` is enough. The old keys keep working and win when passed. Swift apps keep compiling: a secondary constructor keeps the previous parameter list. Needs the API that resolves the app key (MagicFeedback_API#963) in production before release.
+
+- **Survey shown and completed go to analytics (DD-633).** With `analytics` set and tracking on, a popup that is really shown sends `deepdots_survey_shown` and a finished survey sends `deepdots_survey_completed`, both with `survey_id` and `popup_id`, so App Analytics can compute survey participation (completed / shown). Before, they only went as SHOWED/COMPLETED to the popups API. Not sent with tracking off; the popups API post is unchanged. Same change as the web popup SDK.
+
+- **Release notes list every supported version (DD-654).** The "Survey SDK supported" line (`scripts/release/survey-compat.mjs`, checked by the release gate) printed the first and last version, so "2.2.38–2.2.48" read as if 2.2.40 to 2.2.47 worked too. It now lists them: `2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2)`. The 0.7.15 line is corrected here; older entries keep the line they were released with. Tooling only, no change in the SDK. Same change as the web popup SDK.
+
+## 0.7.15 - 2026-11-30
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+### Added
+
+- **Popup size (DD-334).** `style.size: "small"` caps the card at 300dp; `regular` (the default)
+  keeps 420dp as before. The survey Style width can't widen a small card.
+- **Popup that doesn't block the app (DD-334).** `style.blockPage: false` with a position other
+  than `center`: no scrim, and touches outside the card reach the app (the card and its buttons
+  keep theirs). `true`, `center`, or no `blockPage` keep blocking as before. On iOS such a popup is
+  mounted over the top view controller instead of presented as a full-screen modal, which takes
+  every touch. New positions `top` and `bottom` (centred horizontally), as in the Admin and web.
+
+### Changed
+
+- **Surveys SDK 2.2.47** (`@magicfeedback/native`, from 2.2.44), vendored on Android and from the
+  CDN on iOS (`MAGICFEEDBACK_VERSION`), also accepted when the Admin assigns it. A page's jump
+  rules are now checked in the order set in the Admin, with "Otherwise" last (DD-483); before, the
+  oldest rule won when two matched. Also 2.2.45 (dynamic surveys: email check, base question
+  settings, exclusive answers) and 2.2.46 (open-question follow-up asked while typing). The survey
+  stylesheet stays on popup-sdk 1.22.0 (`POPUP_SDK_CSS_VERSION`, the 2.2.44 sheet): 2.2.45–2.2.47
+  only add the long-word wrap (already in this SDK, see below) and the field-level error spacing
+  of dynamic surveys.
+- **Surveys SDK 2.2.48** (from 2.2.47), vendored and from the CDN, also accepted when the Admin
+  assigns it. The AI follow-up question now carries the survey language, and matrix questions
+  show translated rows (DD-495). Prod survey frontend 3.12.2 is built with 2.2.48. No CSS change,
+  so the stylesheet stays on popup-sdk 1.22.0. 2.2.47 leaves the accepted list: no prod survey
+  release uses it (only DEV 3.13.2), and popup-sdk 1.22.0 has no 2.2.47 sheet, so it could not
+  load as assigned anyway. A survey assigned to 2.2.47 is drawn with the vendored 2.2.48.
+
+### Fixed
+
+- **Long words wrap inside the survey.** A word or URL with no spaces in a question title,
+  subtitle or info page now breaks onto the next line instead of running off the right side of
+  the card (Lemvigh-Müller, step 5 of their QA survey). Only a word that does not fit is broken.
+
+- **Popup exclusions by email, domain or attribute on the first screen (DD-561).** `init()` with
+  `contactAttributes` sent the contact (`POST /sdk/popups/contact`) at the same time as the popups
+  request, so on a user's first screen the server could not apply the DD-333 exclusions by email,
+  domain or attribute yet. When the attributes are new or changed, the popups request now waits for
+  the contact POST, at most 1.5 s (`CONTACT_SYNC_TIMEOUT_MS`); a slow or failed POST never blocks
+  the popups. Unchanged attributes or no `contactAttributes`: no wait. Same as web.
 
 ## 0.7.14 - 2026-11-23
 
