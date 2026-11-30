@@ -34,18 +34,23 @@ test('lee la lista y la vendorizada del codigo Kotlin real', () => {
 test('la linea: SDKs soportados, versiones de survey stable/candidate con esos SDKs, vendorizada', () => {
   const { line, frontends } = compatLine({ supported: ['2.2.39', '2.2.38'], bundled: '2.2.39', registry });
   assert.deepEqual(frontends, ['3.4.0', '3.4.1']);
-  assert.equal(line, 'Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.0–3.4.1); bundled: 2.2.39.');
+  assert.equal(line, 'Survey SDK supported: 2.2.38, 2.2.39 (survey frontend 3.4.0, 3.4.1); bundled: 2.2.39.');
+});
+
+test('una lista con huecos sale entera, no como rango', () => {
+  const { line } = compatLine({ supported: ['2.2.44', '2.2.38', '2.2.39'], bundled: '2.2.44', registry });
+  assert.equal(line, 'Survey SDK supported: 2.2.38, 2.2.39, 2.2.44 (survey frontend 3.4.0, 3.4.1); bundled: 2.2.44.');
 });
 
 test('la seccion tiene que llevar la linea; lo que siga es libre', () => {
-  const expected = 'Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.1); bundled: 2.2.39.';
+  const expected = 'Survey SDK supported: 2.2.38, 2.2.39 (survey frontend 3.4.1); bundled: 2.2.39.';
   assert.deepEqual(compatLineErrors(`${expected} Compatibility table: docs…\n\n### Added`, expected), []);
   assert.match(compatLineErrors('### Added', expected)[0], /Falta la linea/);
   assert.match(compatLineErrors('Survey SDK supported: 2.2.38 (survey frontend 3.3.0); bundled: 2.2.39.', expected)[0], /no coincide/);
 });
 
 test('release gate: linea correcta pasa, desactualizada bloquea', async () => {
-  const good = 'Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.0–3.4.1); bundled: 2.2.39.';
+  const good = 'Survey SDK supported: 2.2.38, 2.2.39 (survey frontend 3.4.0, 3.4.1); bundled: 2.2.39.';
   assert.deepEqual((await checkSurveyCompat({ sources, entryBody: good, fetchImpl: ok(registry), env: {} })).errors, []);
   const stale = await checkSurveyCompat({ sources, entryBody: 'Survey SDK supported: 2.2.31 (survey frontend none); bundled: 2.2.31.', fetchImpl: ok(registry), env: {} });
   assert.match(stale.errors[0], /deberia empezar por/);
