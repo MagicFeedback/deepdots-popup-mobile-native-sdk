@@ -4,6 +4,8 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+- **Survey shown and completed go to analytics (DD-633).** With `analytics` set and tracking on, a popup that is really shown sends `deepdots_survey_shown` and a finished survey sends `deepdots_survey_completed`, both with `survey_id` and `popup_id`, so App Analytics can compute survey participation (completed / shown). Before, they only went as SHOWED/COMPLETED to the popups API. Not sent with tracking off; the popups API post is unchanged. Same change as the web popup SDK.
+
 - **Release notes list every supported version (DD-654).** The "Survey SDK supported" line (`scripts/release/survey-compat.mjs`, checked by the release gate) printed the first and last version, so "2.2.38–2.2.48" read as if 2.2.40 to 2.2.47 worked too. It now lists them: `2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2)`. The 0.7.15 line is corrected here; older entries keep the line they were released with. Tooling only, no change in the SDK. Same change as the web popup SDK.
 
 ## 0.7.15 - 2026-11-30
