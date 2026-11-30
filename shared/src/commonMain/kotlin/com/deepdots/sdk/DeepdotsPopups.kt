@@ -589,6 +589,10 @@ class DeepdotsPopups {
         analytics?.track(name, params)
     }
 
+    private fun trackSurveyEvent(name: String, popup: PopupDefinition) {
+        track(name, mapOf("survey_id" to popup.surveyId, "popup_id" to popup.id))
+    }
+
     /** User attributes para breakdowns (registration_status, pass_type, sector, pass_status…). */
     fun setUserAttributes(attributes: Map<String, Any?>) {
         if (tracking?.isTrackingEnabled() != true) return
@@ -1444,6 +1448,10 @@ class DeepdotsPopups {
             surveyToPopupId[popup.surveyId] = popup.id
             setLastShown(popup.id, currentTimeMillis())
 
+            // A analítica para la participación (contestados / mostrados), DD-633: el SHOWED de
+            // la API de popups no llega a App Analytics. Espejo del SDK Web.
+            trackSurveyEvent("deepdots_survey_shown", popup)
+
             scope.launch {
                 eventBus.emit(
                     Event.PopupShown,
@@ -1574,6 +1582,7 @@ class DeepdotsPopups {
 
         markSurveyAnswered(popup.surveyId)
         setLastShown(popup.id, currentTimeMillis())
+        trackSurveyEvent("deepdots_survey_completed", popup)
 
         scope.launch {
             eventBus.emit(
