@@ -24,6 +24,12 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
   stylesheet stays on popup-sdk 1.22.0 (`POPUP_SDK_CSS_VERSION`, the 2.2.44 sheet): 2.2.45–2.2.47
   only add the long-word wrap (already in this SDK, see below) and the field-level error spacing
   of dynamic surveys.
+- **Surveys SDK 2.2.48** (from 2.2.47), vendored and from the CDN, also accepted when the Admin
+  assigns it. The AI follow-up question now carries the survey language, and matrix questions
+  show translated rows (DD-495). Prod survey frontend 3.12.2 is built with 2.2.48. No CSS change,
+  so the stylesheet stays on popup-sdk 1.22.0. 2.2.47 leaves the accepted list: no prod survey
+  release uses it (only DEV 3.13.2), and popup-sdk 1.22.0 has no 2.2.47 sheet, so it could not
+  load as assigned anyway. A survey assigned to 2.2.47 is drawn with the vendored 2.2.48.
 
 ### Fixed
 
