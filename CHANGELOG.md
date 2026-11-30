@@ -4,9 +4,11 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+- **Release notes list every supported version (DD-654).** The "Survey SDK supported" line (`scripts/release/survey-compat.mjs`, checked by the release gate) printed the first and last version, so "2.2.38–2.2.48" read as if 2.2.40 to 2.2.47 worked too. It now lists them: `2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2)`. The 0.7.15 line is corrected here; older entries keep the line they were released with. Tooling only, no change in the SDK. Same change as the web popup SDK.
+
 ## 0.7.15 - 2026-11-30
 
-Survey SDK supported: 2.2.38–2.2.48 (survey frontend 3.4.1–3.14.2); bundled: 2.2.48.
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
 
 ### Added
 
