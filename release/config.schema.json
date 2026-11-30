@@ -750,6 +750,13 @@
               "type": "null"
             }
           ]
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-kotlin": "String?"
         }
       },
       "required": []

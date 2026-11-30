@@ -4,6 +4,9 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+### Added
+- `InitOptions.key`: one app key for analytics, popups and contacts (DD-592). The app key of an Analytics integration replaces `popupOptions.publicKey` and `analytics` (`AnalyticsKeys(publicKey, integration)`). `InitOptions(key = "...")` is enough. The old keys keep working and win when passed. Swift apps keep compiling: a secondary constructor keeps the previous parameter list. Needs the API that resolves the app key (MagicFeedback_API#963) in production before release.
+
 ## 0.7.14 - 2026-11-23
 
 Survey SDK supported: 2.2.38–2.2.44 (survey frontend 3.4.1–3.6.0); bundled: 2.2.44.
