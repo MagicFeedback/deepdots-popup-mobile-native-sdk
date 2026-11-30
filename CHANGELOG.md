@@ -4,6 +4,10 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.7.15 - 2026-11-30
+
+Survey SDK supported: 2.2.38–2.2.48 (survey frontend 3.4.1–3.14.2); bundled: 2.2.48.
+
 ### Added
 
 - **Popup size (DD-334).** `style.size: "small"` caps the card at 300dp; `regular` (the default)
