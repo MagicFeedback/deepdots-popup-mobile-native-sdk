@@ -436,11 +436,19 @@ class DeepdotsPopups {
         // En KMP la navegación entra por setPath() (manual); ahí se alimenta el observador.
         // Mismo reloj que el engagement: el `screen_seconds` del latido y el `duration_seconds`
         // del page_view se miden igual.
-        navObserver = NavigationObserver(now = { nowMs() }).also { obs ->
+        // The page_view is written when the screen is left, but belongs to the mini-service
+        // active when it was entered: the host may enter or leave one just before `setPath()`
+        // (Expo Router runs the screen's effects first), DD-674.
+        navObserver = NavigationObserver(
+            now = { nowMs() },
+            miniService = { analytics?.getMiniService() },
+        ).also { obs ->
             obs.onVisit { v ->
-                track(
+                if (tracking?.isTrackingEnabled() != true) return@onVisit
+                analytics?.track(
                     "deepdots_page_view",
                     mapOf("screen" to v.screen, "path" to v.path, "duration_seconds" to v.durationSeconds),
+                    v.miniService,
                 )
             }
         }
