@@ -60,7 +60,7 @@ dependencies {
 
 ### iOS (Swift Package Manager - Binary) [Official]
 - Add package: `https://github.com/MagicFeedback/DeepdotsSDK-SPM`, version `0.7.15` (requires the release with `DeepdotsSDK-0.7.15.xcframework.zip` uploaded).
-- **Required `Info.plist` key.** Add the following to your app's `Info.plist`. The popup is rendered with Compose Multiplatform, which requires this key on iOS — without it the app can crash on ProMotion (120 Hz) devices when the popup is shown:
+- **Recommended `Info.plist` key.** Add the following to your app's `Info.plist`. The popup is rendered with Compose Multiplatform, which uses this key to animate at 120 Hz on ProMotion devices. Without it the popup animates at 60 Hz. Before 0.7.2 the key was required (the app crashed when a popup opened without it):
   ```xml
   <key>CADisableMinimumFrameDurationOnPhone</key>
   <true/>

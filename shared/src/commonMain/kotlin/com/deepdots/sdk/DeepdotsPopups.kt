@@ -437,11 +437,19 @@ class DeepdotsPopups {
         // En KMP la navegación entra por setPath() (manual); ahí se alimenta el observador.
         // Mismo reloj que el engagement: el `screen_seconds` del latido y el `duration_seconds`
         // del page_view se miden igual.
-        navObserver = NavigationObserver(now = { nowMs() }).also { obs ->
+        // The page_view is written when the screen is left, but belongs to the mini-service
+        // active when it was entered: the host may enter or leave one just before `setPath()`
+        // (Expo Router runs the screen's effects first), DD-674.
+        navObserver = NavigationObserver(
+            now = { nowMs() },
+            miniService = { analytics?.getMiniService() },
+        ).also { obs ->
             obs.onVisit { v ->
-                track(
+                if (tracking?.isTrackingEnabled() != true) return@onVisit
+                analytics?.track(
                     "deepdots_page_view",
                     mapOf("screen" to v.screen, "path" to v.path, "duration_seconds" to v.durationSeconds),
+                    v.miniService,
                 )
             }
         }
@@ -616,6 +624,10 @@ class DeepdotsPopups {
     fun track(name: String, params: Map<String, Any?>? = null) {
         if (tracking?.isTrackingEnabled() != true) return
         analytics?.track(name, params)
+    }
+
+    private fun trackSurveyEvent(name: String, popup: PopupDefinition) {
+        track(name, mapOf("survey_id" to popup.surveyId, "popup_id" to popup.id))
     }
 
     /** User attributes para breakdowns (registration_status, pass_type, sector, pass_status…). */
@@ -1478,6 +1490,10 @@ class DeepdotsPopups {
             surveyToPopupId[popup.surveyId] = popup.id
             setLastShown(popup.id, currentTimeMillis())
 
+            // A analítica para la participación (contestados / mostrados), DD-633: el SHOWED de
+            // la API de popups no llega a App Analytics. Espejo del SDK Web.
+            trackSurveyEvent("deepdots_survey_shown", popup)
+
             scope.launch {
                 eventBus.emit(
                     Event.PopupShown,
@@ -1608,6 +1624,7 @@ class DeepdotsPopups {
 
         markSurveyAnswered(popup.surveyId)
         setLastShown(popup.id, currentTimeMillis())
+        trackSurveyEvent("deepdots_survey_completed", popup)
 
         scope.launch {
             eventBus.emit(
