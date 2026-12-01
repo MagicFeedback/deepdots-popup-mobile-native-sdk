@@ -4,6 +4,50 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.7.15 - 2026-11-30
+
+Survey SDK supported: 2.2.38–2.2.48 (survey frontend 3.4.1–3.14.2); bundled: 2.2.48.
+
+### Added
+
+- **Popup size (DD-334).** `style.size: "small"` caps the card at 300dp; `regular` (the default)
+  keeps 420dp as before. The survey Style width can't widen a small card.
+- **Popup that doesn't block the app (DD-334).** `style.blockPage: false` with a position other
+  than `center`: no scrim, and touches outside the card reach the app (the card and its buttons
+  keep theirs). `true`, `center`, or no `blockPage` keep blocking as before. On iOS such a popup is
+  mounted over the top view controller instead of presented as a full-screen modal, which takes
+  every touch. New positions `top` and `bottom` (centred horizontally), as in the Admin and web.
+
+### Changed
+
+- **Surveys SDK 2.2.47** (`@magicfeedback/native`, from 2.2.44), vendored on Android and from the
+  CDN on iOS (`MAGICFEEDBACK_VERSION`), also accepted when the Admin assigns it. A page's jump
+  rules are now checked in the order set in the Admin, with "Otherwise" last (DD-483); before, the
+  oldest rule won when two matched. Also 2.2.45 (dynamic surveys: email check, base question
+  settings, exclusive answers) and 2.2.46 (open-question follow-up asked while typing). The survey
+  stylesheet stays on popup-sdk 1.22.0 (`POPUP_SDK_CSS_VERSION`, the 2.2.44 sheet): 2.2.45–2.2.47
+  only add the long-word wrap (already in this SDK, see below) and the field-level error spacing
+  of dynamic surveys.
+- **Surveys SDK 2.2.48** (from 2.2.47), vendored and from the CDN, also accepted when the Admin
+  assigns it. The AI follow-up question now carries the survey language, and matrix questions
+  show translated rows (DD-495). Prod survey frontend 3.12.2 is built with 2.2.48. No CSS change,
+  so the stylesheet stays on popup-sdk 1.22.0. 2.2.47 leaves the accepted list: no prod survey
+  release uses it (only DEV 3.13.2), and popup-sdk 1.22.0 has no 2.2.47 sheet, so it could not
+  load as assigned anyway. A survey assigned to 2.2.47 is drawn with the vendored 2.2.48.
+
+### Fixed
+
+- **Long words wrap inside the survey.** A word or URL with no spaces in a question title,
+  subtitle or info page now breaks onto the next line instead of running off the right side of
+  the card (Lemvigh-Müller, step 5 of their QA survey). Only a word that does not fit is broken.
+
+- **Popup exclusions by email, domain or attribute on the first screen (DD-561).** `init()` with
+  `contactAttributes` sent the contact (`POST /sdk/popups/contact`) at the same time as the popups
+  request, so on a user's first screen the server could not apply the DD-333 exclusions by email,
+  domain or attribute yet. When the attributes are new or changed, the popups request now waits for
+  the contact POST, at most 1.5 s (`CONTACT_SYNC_TIMEOUT_MS`); a slow or failed POST never blocks
+  the popups. Unchanged attributes or no `contactAttributes`: no wait. Same as web.
+
 ## 0.7.14 - 2026-11-23
 
 Survey SDK supported: 2.2.38–2.2.44 (survey frontend 3.4.1–3.6.0); bundled: 2.2.44.
