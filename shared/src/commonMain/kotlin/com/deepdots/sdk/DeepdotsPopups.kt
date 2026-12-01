@@ -225,6 +225,11 @@ class DeepdotsPopups {
     var environment: Environment = Environment.Production
         private set
     private var pendingAutoLaunch = false
+    /** El auto-launch ya corrió: al recargar las definiciones (setUserId) se rearma. */
+    private var autoLaunchStarted = false
+    /** Carga de popups en vuelo y su generación (bajo [pendingTriggersLock]); ver [refreshPopups]. */
+    private var popupsFetchJob: Job? = null
+    private var popupsGeneration = 0
     private val eventBus = EventBus()
     private val popupDefinitions = linkedMapOf<String, PopupDefinition>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -449,10 +454,32 @@ class DeepdotsPopups {
             log("Missing publicKey; cannot fetch popups from API")
             return
         }
-        pendingTriggersLock.withLock { awaitingPopups = true }
-        scope.launch {
+        if (options.autoLaunch == true) pendingAutoLaunch = true
+        refreshPopups(publicKey, contactSync)
+    }
+
+    /**
+     * Baja las definiciones (`GET /sdk/{publicKey}/popups` con el userId de AHORA) y las carga.
+     * Lo llaman `init()` y `setUserId()` (DD-714): el GET es el que crea en el backend las
+     * sesiones NONE del contact, y sin ellas los SHOWED / PARTIAL / COMPLETED del usuario nuevo
+     * acababan en 406 "Popup session not found". Mientras está en vuelo los disparos se guardan
+     * y se reproducen con las definiciones nuevas. Una respuesta de una carga anterior (otra
+     * generación) se descarta: no pisa las del usuario actual.
+     */
+    private fun refreshPopups(publicKey: String, contactSync: Job? = null) {
+        val generation = pendingTriggersLock.withLock {
+            awaitingPopups = true
+            ++popupsGeneration
+        }
+        popupsFetchJob?.cancel()
+        popupsFetchJob = scope.launch {
             if (contactSync != null) awaitContactSync(contactSync)
-            val responseText = fetchPopupsWithRetry(publicKey) ?: run {
+            val responseText = fetchPopupsWithRetry(publicKey)
+            if (pendingTriggersLock.withLock { generation != popupsGeneration }) {
+                log("Stale popups response ignored")
+                return@launch
+            }
+            if (responseText == null) {
                 dropPendingTriggers()
                 return@launch
             }
@@ -460,7 +487,9 @@ class DeepdotsPopups {
                 log("API response (truncated)", responseText.take(512))
                 val remoteDefinitions = parseServerPopups(responseText)
                 loadPopupDefinitions(remoteDefinitions)
-                if (options.autoLaunch == true || pendingAutoLaunch) {
+                // Auto-launch pedido antes de la carga, o ya en marcha con las definiciones
+                // anteriores: se rearma con las nuevas (cancela los timers viejos).
+                if (pendingAutoLaunch || autoLaunchStarted) {
                     startAutoLaunch()
                     pendingAutoLaunch = false
                 }
@@ -798,6 +827,10 @@ class DeepdotsPopups {
 
         log("tracking · user_change · user_id:", tm.getUserId() ?: "null")
         openSession(SessionStartReason.USER_CHANGE)
+        // DD-714: las sesiones de popup del backend son por contact. Sin este GET con el id
+        // nuevo, los eventos del popup del usuario recién identificado daban 406 y no se
+        // guardaba ninguna impresión (ni arrancaba el cooldown del servidor).
+        initOptions?.popupOptions?.publicKey?.takeIf { it.isNotBlank() }?.let { refreshPopups(it) }
     }
 
     /**
@@ -1193,6 +1226,7 @@ class DeepdotsPopups {
     internal fun debugServerStyleDescriptor(): SerialDescriptor = ServerStyleDto.serializer().descriptor
 
     private fun startAutoLaunch() {
+        autoLaunchStarted = true
         triggerJobs.forEach { it.cancel() }
         triggerJobs.clear()
 

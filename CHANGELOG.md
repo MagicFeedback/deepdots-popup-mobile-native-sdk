@@ -4,6 +4,15 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+### Fixed
+
+- **Popup answered after login left no impression (DD-714).** `setUserId()` now fetches the
+  popups again with the new id. The backend creates the user's popup sessions on that GET; without
+  it, SHOWED / PARTIAL / COMPLETED of a user who logged in after `init()` got 406 "Popup session
+  not found", so the Admin showed no impressions and the server cooldown never started. Triggers
+  fired while the GET is in flight are kept and replayed, a late response of the previous fetch is
+  ignored, and auto-launch timers are re-armed with the new definitions.
+
 ## 0.7.15 - 2026-11-30
 
 Survey SDK supported: 2.2.38–2.2.48 (survey frontend 3.4.1–3.14.2); bundled: 2.2.48.
