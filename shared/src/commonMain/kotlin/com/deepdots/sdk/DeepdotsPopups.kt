@@ -14,6 +14,7 @@ import com.deepdots.sdk.models.EventData
 import com.deepdots.sdk.models.FeedbackSession
 import com.deepdots.sdk.models.FeedbackSessionStatus
 import com.deepdots.sdk.models.InitOptions
+import com.deepdots.sdk.models.resolveAppKey
 import com.deepdots.sdk.models.LegacyCondition
 import com.deepdots.sdk.models.PopupDefinition
 import com.deepdots.sdk.models.PopupFont
@@ -306,6 +307,9 @@ class DeepdotsPopups {
     private val dayInMs = 24L * 60L * 60L * 1000L
 
     fun init(options: InitOptions) {
+        // DD-592: la clave de la app rellena popupOptions.publicKey y analytics si faltan.
+        @Suppress("NAME_SHADOWING")
+        val options = resolveAppKey(options)
         if (initialized) {
             log("SDK already initialized")
             return
