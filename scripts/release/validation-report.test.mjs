@@ -58,6 +58,13 @@ test('a platform without rows: FAILED', () => {
   assert.equal(evaluate([green()[0]], jobs).platforms.iOS, STATUS.failed);
 });
 
+test('a platform job that failed only on the upload: FAILED, saying the results were not uploaded', () => {
+  const r = evaluate(green(), { ...jobs, ios: 'upload_failed' });
+  assert.equal(r.platforms.iOS, STATUS.failed);
+  assert.equal(r.platforms.Android, STATUS.passed);
+  assert.match(r.failures.find((f) => f.platform === 'iOS').message, /could not be uploaded.*Re-run only the failed jobs/);
+});
+
 test('a platform job cancelled with green rows: FAILED', () => {
   assert.equal(evaluate(green(), { ...jobs, ios: 'cancelled' }).platforms.iOS, STATUS.failed);
 });

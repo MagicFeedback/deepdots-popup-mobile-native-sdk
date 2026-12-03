@@ -86,7 +86,11 @@ export function evaluate(rows, jobs = {}, config = CONFIG) {
   for (const job of new Set(config.platforms.map((p) => p.job))) {
     const names = config.platforms.filter((p) => p.job === job).map((p) => p.name);
     if (jobs[job] && jobs[job] !== 'success' && !failures.some((f) => names.includes(f.platform))) {
-      for (const name of names) failures.push({ platform: name, row: '—', flow: '—', message: `Job ${jobs[job]} without a failing test (cancelled or timed out)` });
+      // upload_failed: the suite ran but GitHub's artifact service lost its results (3 tries).
+      const message = jobs[job] === 'upload_failed'
+        ? 'Tests ran but their results could not be uploaded (GitHub artifact service). Re-run only the failed jobs'
+        : `Job ${jobs[job]} without a failing test (cancelled or timed out)`;
+      for (const name of names) failures.push({ platform: name, row: '—', flow: '—', message });
     }
   }
   const controlPlatform = config.platforms.at(-1).name;
