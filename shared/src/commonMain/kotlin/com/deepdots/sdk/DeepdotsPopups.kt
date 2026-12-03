@@ -56,6 +56,7 @@ import com.deepdots.sdk.platform.isPopupShowing
 import com.deepdots.sdk.renderer.PopupRenderer
 import com.deepdots.sdk.service.DefaultPopupsService
 import com.deepdots.sdk.service.PopupsService
+import com.deepdots.sdk.service.PopupsResponse
 import com.deepdots.sdk.util.currentTimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -88,6 +89,8 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
 private const val ANALYTICS_MAX_BATCH_SIZE = 20
+/** DD-828: app key cuyo "Collect analytics" estaba apagado la última vez. */
+private const val COLLECT_ANALYTICS_OFF_KEY = "deepdots_collect_analytics_off"
 private const val ANALYTICS_FLUSH_INTERVAL_MS = 30_000L
 /** Techo del buffer de disparos recibidos mientras se cargan las definiciones (descarta los más viejos). */
 internal const val MAX_PENDING_TRIGGERS = 20
@@ -295,6 +298,19 @@ class DeepdotsPopups {
     private var geoEnabled = true
     /** Solo se consulta a terceros si el país/ciudad se va a enviar (analytics configurado). */
     private var geoWanted = false
+    /**
+     * DD-828: interruptor "Collect analytics" de la app (paridad con Web).
+     *  - ON: se envía como siempre (también sin publicKey o con una API sin la cabecera).
+     *  - UNKNOWN: el GET de popups aún no respondió; se registra y se envía con normalidad.
+     *  - CACHED_OFF: estaba apagado la última vez; se registra pero no se envía hasta que el
+     *    GET confirme (true → sale lo acumulado; false → se tira).
+     *  - OFF: confirmado apagado: no se registra ni se envía nada. Popups, respuestas y
+     *    contacts siguen igual.
+     */
+    private var collectAnalytics = CollectAnalytics.UNKNOWN
+    private enum class CollectAnalytics { UNKNOWN, ON, CACHED_OFF, OFF }
+    private val analyticsHeld: Boolean
+        get() = collectAnalytics == CollectAnalytics.OFF || collectAnalytics == CollectAnalytics.CACHED_OFF
     /** Evita más de un lookup por instancia (el consentimiento puede ir y venir). */
     private var geoLookupStarted = false
     /** Crash & error reporting (#14–17). Null hasta init(). */
@@ -343,6 +359,12 @@ class DeepdotsPopups {
         // Storage interno: host > persistente por defecto (SharedPreferences/NSUserDefaults).
         val storage = options.storage ?: createDefaultStorage()
         resolvedStorage = storage
+        val appKey = options.popupOptions.publicKey
+        collectAnalytics = when {
+            appKey.isNullOrBlank() -> CollectAnalytics.ON
+            runCatching { storage.getString(COLLECT_ANALYTICS_OFF_KEY) }.getOrNull() == appKey -> CollectAnalytics.CACHED_OFF
+            else -> CollectAnalytics.UNKNOWN
+        }
         // user_id lo gestiona el SDK (persistente); el session_id lo provee el backend
         // (respuesta de POST /sdk/popups) y se cachea — el SDK no genera ni expira sesiones.
         clientUserId = SdkRuntime.userId
@@ -450,6 +472,7 @@ class DeepdotsPopups {
         ).also { obs ->
             obs.onVisit { v ->
                 if (tracking?.isTrackingEnabled() != true) return@onVisit
+                if (collectAnalytics == CollectAnalytics.OFF) return@onVisit
                 analytics?.track(
                     "deepdots_page_view",
                     mapOf("screen" to v.screen, "path" to v.path, "duration_seconds" to v.durationSeconds),
@@ -486,7 +509,9 @@ class DeepdotsPopups {
         popupsFetchJob?.cancel()
         popupsFetchJob = scope.launch {
             if (contactSync != null) awaitContactSync(contactSync)
-            val responseText = fetchPopupsWithRetry(publicKey)
+            val response = fetchPopupsWithRetry(publicKey)
+            if (response != null) applyCollectAnalytics(publicKey, response.collectAnalytics)
+            val responseText = response?.body
             if (pendingTriggersLock.withLock { generation != popupsGeneration }) {
                 log("Stale popups response ignored")
                 return@launch
@@ -525,11 +550,11 @@ class DeepdotsPopups {
     }
 
     /** GET de popups con reintentos ([POPUPS_FETCH_RETRY_DELAYS_MS]); null si fallan todos. */
-    private suspend fun fetchPopupsWithRetry(publicKey: String): String? {
+    private suspend fun fetchPopupsWithRetry(publicKey: String): PopupsResponse? {
         val delays = debugPopupsFetchRetryDelaysMs ?: POPUPS_FETCH_RETRY_DELAYS_MS
         for (attempt in 0..delays.size) {
             try {
-                return popupsService.fetchPopups(publicKey, buildFilterParam())
+                return popupsService.fetchPopupsResponse(publicKey, buildFilterParam())
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -538,6 +563,39 @@ class DeepdotsPopups {
             }
         }
         return null
+    }
+
+    /**
+     * DD-828: aplica el interruptor "Collect analytics" del GET de popups. `false` apaga
+     * analytics (se tira lo acumulado, no sale nada más) y se recuerda para el arranque
+     * siguiente; `true` o sin cabecera lo enciende y, si estaba retenido, envía lo acumulado.
+     * Se reevalúa en cada GET: volver a encenderlo en el Admin funciona en la carga siguiente.
+     */
+    private fun applyCollectAnalytics(publicKey: String, collect: Boolean?) {
+        val off = collect == false
+        resolvedStorage?.let { storage ->
+            runCatching {
+                if (off) storage.putString(COLLECT_ANALYTICS_OFF_KEY, publicKey)
+                else if (storage.getString(COLLECT_ANALYTICS_OFF_KEY) == publicKey) storage.remove(COLLECT_ANALYTICS_OFF_KEY)
+            }
+        }
+        if (off) {
+            if (collectAnalytics != CollectAnalytics.OFF) log("analytics · off for this app (Collect analytics): nothing is sent")
+            collectAnalytics = CollectAnalytics.OFF
+            analytics?.clear()
+            return
+        }
+        val previous = collectAnalytics
+        collectAnalytics = CollectAnalytics.ON
+        if (previous == CollectAnalytics.OFF || previous == CollectAnalytics.CACHED_OFF) {
+            log("analytics · on again for this app")
+            // Apagado confirmado en esta instancia: el session_start no se registró.
+            if (previous == CollectAnalytics.OFF && sessionOpen) {
+                track("deepdots_session_start", mapOf("reason" to SessionStartReason.TRACKING_ENABLED.wire))
+            }
+            resolveGeo()
+            flushAnalytics()
+        }
     }
 
     /** User id actual (generado por el SDK o provisto por el cliente). Null si tracking off. */
@@ -608,6 +666,7 @@ class DeepdotsPopups {
         }
         if (!geoWanted || geoLookupStarted) return
         if (tracking?.isTrackingEnabled() != true) return
+        if (analyticsHeld) return // DD-828: sin analytics no se consulta a terceros
         geoLookupStarted = true
         debugGeoLookupCount++
         val lookup = debugGeoLookup ?: { collectGeoInfo() }
@@ -627,6 +686,7 @@ class DeepdotsPopups {
     /** Registra un evento de analítica (modelo GA: nombre + params). No-op si tracking off. */
     fun track(name: String, params: Map<String, Any?>? = null) {
         if (tracking?.isTrackingEnabled() != true) return
+        if (collectAnalytics == CollectAnalytics.OFF) return
         analytics?.track(name, params)
     }
 
@@ -637,6 +697,7 @@ class DeepdotsPopups {
     /** User attributes para breakdowns (registration_status, pass_type, sector, pass_status…). */
     fun setUserAttributes(attributes: Map<String, Any?>) {
         if (tracking?.isTrackingEnabled() != true) return
+        if (collectAnalytics == CollectAnalytics.OFF) return
         analytics?.setUserAttributes(attributes)
     }
 
@@ -674,6 +735,7 @@ class DeepdotsPopups {
      */
     fun setMetric(key: String, value: Any?) {
         if (tracking?.isTrackingEnabled() != true) return
+        if (collectAnalytics == CollectAnalytics.OFF) return
         analytics?.setMetric(key, value)
         log("analytics · setMetric:", "$key=$value")
     }
@@ -957,6 +1019,8 @@ class DeepdotsPopups {
      */
     fun flushAnalytics(meta: AnalyticsFlushMeta = AnalyticsFlushMeta()) {
         if (tracking?.isTrackingEnabled() != true) return
+        // DD-828: apagado (o apagado la última vez, hasta que el GET confirme): no sale nada.
+        if (analyticsHeld) return
         analytics?.flush(analyticsIdentity(), meta)
     }
 
