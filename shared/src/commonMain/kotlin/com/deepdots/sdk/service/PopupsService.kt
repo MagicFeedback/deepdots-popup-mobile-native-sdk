@@ -22,6 +22,19 @@ import kotlinx.serialization.json.jsonPrimitive
 /**
  * Service to handle network calls related to popups.
  */
+/** DD-828: cabecera del GET de popups con el interruptor "Collect analytics" de la app. */
+const val COLLECT_ANALYTICS_HEADER = "X-Deepdots-Collect-Analytics"
+
+/** DD-828: respuesta del GET de popups. `collectAnalytics` null = sin cabecera. */
+data class PopupsResponse(val body: String, val collectAnalytics: Boolean?)
+
+/** DD-828: `false` solo si la cabecera dice exactamente false; null si no viene. */
+fun parseCollectAnalytics(header: String?): Boolean? = when (header?.trim()?.lowercase()) {
+    null, "" -> null
+    "false" -> false
+    else -> true
+}
+
 interface PopupsService {
     /**
      * Fetches popups JSON from the server for the current environment and public key.
@@ -31,6 +44,14 @@ interface PopupsService {
      * @return raw response body as text (JSON array)
      */
     suspend fun fetchPopups(publicKey: String, filter: String? = null): String
+
+    /**
+     * DD-828: como [fetchPopups], con el interruptor "Collect analytics" de la app, que llega en
+     * la cabecera `X-Deepdots-Collect-Analytics` (null = sin cabecera, API anterior = on). Los
+     * servicios de test que solo implementan [fetchPopups] siguen valiendo.
+     */
+    suspend fun fetchPopupsResponse(publicKey: String, filter: String? = null): PopupsResponse =
+        PopupsResponse(fetchPopups(publicKey, filter), collectAnalytics = null)
 
     /**
      * Posts a popup event to the server.
@@ -96,6 +117,17 @@ class DefaultPopupsService(
         val popupId: String,
         val userId: String? = null,
     )
+
+    override suspend fun fetchPopupsResponse(publicKey: String, filter: String?): PopupsResponse {
+        val endpoint = "${baseUrl()}/sdk/$publicKey/popups"
+        val response = httpClient.get(endpoint) {
+            if (!filter.isNullOrBlank()) parameter("filter", filter)
+        }
+        return PopupsResponse(
+            body = response.bodyAsText(),
+            collectAnalytics = parseCollectAnalytics(response.headers[COLLECT_ANALYTICS_HEADER]),
+        )
+    }
 
     override suspend fun fetchPopups(publicKey: String, filter: String?): String {
         val endpoint = "${baseUrl()}/sdk/$publicKey/popups"
