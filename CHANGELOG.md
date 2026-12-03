@@ -4,9 +4,28 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.8.0 - 2026-12-03
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+- `InitOptions.key`: one app key for analytics, popups and contacts (DD-592). The app key of an Analytics integration replaces `popupOptions.publicKey` and `analytics` (`AnalyticsKeys(publicKey, integration)`). `InitOptions(key = "...")` is enough. The old keys keep working and win when passed. Swift apps keep compiling: a secondary constructor keeps the previous parameter list. Needs the API that resolves the app key (MagicFeedback_API#963) in production before release.
+
+- **page_view carries the right mini-service (DD-674).** A `deepdots_page_view` is tagged with the mini-service that was active when its screen was **entered**, not when it is written (on leaving the screen). If the host calls `enterMiniService`/`exitMiniService` before `setPath()`, the screen before a mini-service got its tag and the service's own last screen lost it. A mini-service entered partway through a screen is counted from the next screen. Other events keep the mini-service active when they happen. Same change as the web popup SDK.
+
+- **Survey shown and completed go to analytics (DD-633).** With `analytics` set and tracking on, a popup that is really shown sends `deepdots_survey_shown` and a finished survey sends `deepdots_survey_completed`, both with `survey_id` and `popup_id`, so App Analytics can compute survey participation (completed / shown). Before, they only went as SHOWED/COMPLETED to the popups API. Not sent with tracking off; the popups API post is unchanged. Same change as the web popup SDK.
+
+- **Release notes list every supported version (DD-654).** The "Survey SDK supported" line (`scripts/release/survey-compat.mjs`, checked by the release gate) printed the first and last version, so "2.2.38–2.2.48" read as if 2.2.40 to 2.2.47 worked too. It now lists them: `2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2)`. The 0.7.15 line is corrected here; older entries keep the line they were released with. Tooling only, no change in the SDK. Same change as the web popup SDK.
+
+- **Popup answered after login left no impression (DD-714).** `setUserId()` now fetches the
+  popups again with the new id. The backend creates the user's popup sessions on that GET; without
+  it, SHOWED / PARTIAL / COMPLETED of a user who logged in after `init()` got 406 "Popup session
+  not found", so the Admin showed no impressions and the server cooldown never started. Triggers
+  fired while the GET is in flight are kept and replayed, a late response of the previous fetch is
+  ignored, and auto-launch timers are re-armed with the new definitions.
+
 ## 0.7.15 - 2026-11-30
 
-Survey SDK supported: 2.2.38–2.2.48 (survey frontend 3.4.1–3.14.2); bundled: 2.2.48.
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
 
 ### Added
 

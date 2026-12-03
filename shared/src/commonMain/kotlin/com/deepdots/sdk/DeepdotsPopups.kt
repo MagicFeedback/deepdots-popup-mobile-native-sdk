@@ -14,6 +14,7 @@ import com.deepdots.sdk.models.EventData
 import com.deepdots.sdk.models.FeedbackSession
 import com.deepdots.sdk.models.FeedbackSessionStatus
 import com.deepdots.sdk.models.InitOptions
+import com.deepdots.sdk.models.resolveAppKey
 import com.deepdots.sdk.models.LegacyCondition
 import com.deepdots.sdk.models.PopupDefinition
 import com.deepdots.sdk.models.PopupFont
@@ -225,6 +226,11 @@ class DeepdotsPopups {
     var environment: Environment = Environment.Production
         private set
     private var pendingAutoLaunch = false
+    /** El auto-launch ya corrió: al recargar las definiciones (setUserId) se rearma. */
+    private var autoLaunchStarted = false
+    /** Carga de popups en vuelo y su generación (bajo [pendingTriggersLock]); ver [refreshPopups]. */
+    private var popupsFetchJob: Job? = null
+    private var popupsGeneration = 0
     private val eventBus = EventBus()
     private val popupDefinitions = linkedMapOf<String, PopupDefinition>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -306,6 +312,9 @@ class DeepdotsPopups {
     private val dayInMs = 24L * 60L * 60L * 1000L
 
     fun init(options: InitOptions) {
+        // DD-592: la clave de la app rellena popupOptions.publicKey y analytics si faltan.
+        @Suppress("NAME_SHADOWING")
+        val options = resolveAppKey(options)
         if (initialized) {
             log("SDK already initialized")
             return
@@ -432,11 +441,19 @@ class DeepdotsPopups {
         // En KMP la navegación entra por setPath() (manual); ahí se alimenta el observador.
         // Mismo reloj que el engagement: el `screen_seconds` del latido y el `duration_seconds`
         // del page_view se miden igual.
-        navObserver = NavigationObserver(now = { nowMs() }).also { obs ->
+        // The page_view is written when the screen is left, but belongs to the mini-service
+        // active when it was entered: the host may enter or leave one just before `setPath()`
+        // (Expo Router runs the screen's effects first), DD-674.
+        navObserver = NavigationObserver(
+            now = { nowMs() },
+            miniService = { analytics?.getMiniService() },
+        ).also { obs ->
             obs.onVisit { v ->
-                track(
+                if (tracking?.isTrackingEnabled() != true) return@onVisit
+                analytics?.track(
                     "deepdots_page_view",
                     mapOf("screen" to v.screen, "path" to v.path, "duration_seconds" to v.durationSeconds),
+                    v.miniService,
                 )
             }
         }
@@ -449,10 +466,32 @@ class DeepdotsPopups {
             log("Missing publicKey; cannot fetch popups from API")
             return
         }
-        pendingTriggersLock.withLock { awaitingPopups = true }
-        scope.launch {
+        if (options.autoLaunch == true) pendingAutoLaunch = true
+        refreshPopups(publicKey, contactSync)
+    }
+
+    /**
+     * Baja las definiciones (`GET /sdk/{publicKey}/popups` con el userId de AHORA) y las carga.
+     * Lo llaman `init()` y `setUserId()` (DD-714): el GET es el que crea en el backend las
+     * sesiones NONE del contact, y sin ellas los SHOWED / PARTIAL / COMPLETED del usuario nuevo
+     * acababan en 406 "Popup session not found". Mientras está en vuelo los disparos se guardan
+     * y se reproducen con las definiciones nuevas. Una respuesta de una carga anterior (otra
+     * generación) se descarta: no pisa las del usuario actual.
+     */
+    private fun refreshPopups(publicKey: String, contactSync: Job? = null) {
+        val generation = pendingTriggersLock.withLock {
+            awaitingPopups = true
+            ++popupsGeneration
+        }
+        popupsFetchJob?.cancel()
+        popupsFetchJob = scope.launch {
             if (contactSync != null) awaitContactSync(contactSync)
-            val responseText = fetchPopupsWithRetry(publicKey) ?: run {
+            val responseText = fetchPopupsWithRetry(publicKey)
+            if (pendingTriggersLock.withLock { generation != popupsGeneration }) {
+                log("Stale popups response ignored")
+                return@launch
+            }
+            if (responseText == null) {
                 dropPendingTriggers()
                 return@launch
             }
@@ -460,7 +499,9 @@ class DeepdotsPopups {
                 log("API response (truncated)", responseText.take(512))
                 val remoteDefinitions = parseServerPopups(responseText)
                 loadPopupDefinitions(remoteDefinitions)
-                if (options.autoLaunch == true || pendingAutoLaunch) {
+                // Auto-launch pedido antes de la carga, o ya en marcha con las definiciones
+                // anteriores: se rearma con las nuevas (cancela los timers viejos).
+                if (pendingAutoLaunch || autoLaunchStarted) {
                     startAutoLaunch()
                     pendingAutoLaunch = false
                 }
@@ -587,6 +628,10 @@ class DeepdotsPopups {
     fun track(name: String, params: Map<String, Any?>? = null) {
         if (tracking?.isTrackingEnabled() != true) return
         analytics?.track(name, params)
+    }
+
+    private fun trackSurveyEvent(name: String, popup: PopupDefinition) {
+        track(name, mapOf("survey_id" to popup.surveyId, "popup_id" to popup.id))
     }
 
     /** User attributes para breakdowns (registration_status, pass_type, sector, pass_status…). */
@@ -798,6 +843,10 @@ class DeepdotsPopups {
 
         log("tracking · user_change · user_id:", tm.getUserId() ?: "null")
         openSession(SessionStartReason.USER_CHANGE)
+        // DD-714: las sesiones de popup del backend son por contact. Sin este GET con el id
+        // nuevo, los eventos del popup del usuario recién identificado daban 406 y no se
+        // guardaba ninguna impresión (ni arrancaba el cooldown del servidor).
+        initOptions?.popupOptions?.publicKey?.takeIf { it.isNotBlank() }?.let { refreshPopups(it) }
     }
 
     /**
@@ -1193,6 +1242,7 @@ class DeepdotsPopups {
     internal fun debugServerStyleDescriptor(): SerialDescriptor = ServerStyleDto.serializer().descriptor
 
     private fun startAutoLaunch() {
+        autoLaunchStarted = true
         triggerJobs.forEach { it.cancel() }
         triggerJobs.clear()
 
@@ -1444,6 +1494,10 @@ class DeepdotsPopups {
             surveyToPopupId[popup.surveyId] = popup.id
             setLastShown(popup.id, currentTimeMillis())
 
+            // A analítica para la participación (contestados / mostrados), DD-633: el SHOWED de
+            // la API de popups no llega a App Analytics. Espejo del SDK Web.
+            trackSurveyEvent("deepdots_survey_shown", popup)
+
             scope.launch {
                 eventBus.emit(
                     Event.PopupShown,
@@ -1574,6 +1628,7 @@ class DeepdotsPopups {
 
         markSurveyAnswered(popup.surveyId)
         setLastShown(popup.id, currentTimeMillis())
+        trackSurveyEvent("deepdots_survey_completed", popup)
 
         scope.launch {
             eventBus.emit(

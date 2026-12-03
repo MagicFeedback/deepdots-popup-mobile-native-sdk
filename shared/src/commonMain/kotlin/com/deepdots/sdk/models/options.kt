@@ -94,7 +94,55 @@ data class InitOptions(
      * Style colours decide. Can be changed later with `DeepdotsPopups.setAppearance`.
      */
     val appearance: Appearance? = null,
+    /**
+     * DD-592: app key of the Analytics (Integrations › Analytics). One key for analytics, popups
+     * and contacts: with it you need neither `popupOptions.publicKey` nor [analytics]. The old
+     * keys still work and, if you pass them too, they win. Paridad con Web `DeepdotsInitParams.key`.
+     */
+    val key: String? = null,
 ) {
+    /**
+     * The parameter list before `key` (0.7.15 and older). Kotlin default arguments are not
+     * visible from Swift, so Swift apps pass every parameter: this keeps their existing
+     * `InitOptions(...)` call compiling. No defaults here on purpose.
+     */
+    constructor(
+        debug: Boolean?,
+        environment: Environment?,
+        mode: Mode?,
+        popupOptions: PopupOptions,
+        provideLang: () -> String?,
+        autoLaunch: Boolean?,
+        storage: KeyValueStorage?,
+        trackingEnabled: Boolean?,
+        analytics: AnalyticsKeys?,
+        onFeedbackSession: ((FeedbackSession) -> Unit)?,
+        geolocation: Boolean?,
+        contactAttributes: Map<String, Any?>?,
+        renderChrome: Boolean?,
+        showProgressBar: Boolean?,
+        metadata: Map<String, Any>?,
+        appearance: Appearance?,
+    ) : this(
+        debug = debug,
+        environment = environment,
+        mode = mode,
+        popupOptions = popupOptions,
+        provideLang = provideLang,
+        autoLaunch = autoLaunch,
+        storage = storage,
+        trackingEnabled = trackingEnabled,
+        analytics = analytics,
+        onFeedbackSession = onFeedbackSession,
+        geolocation = geolocation,
+        contactAttributes = contactAttributes,
+        renderChrome = renderChrome,
+        showProgressBar = showProgressBar,
+        metadata = metadata,
+        appearance = appearance,
+        key = null,
+    )
+
     /**
      * The parameter list before `appearance` (0.7.12 and older). Kotlin default arguments are not
      * visible from Swift, so Swift apps pass every parameter: this keeps their existing
@@ -142,3 +190,19 @@ data class ShowOptions(
     val productId: String,
     val data: Map<String, Any>? = null
 )
+
+/**
+ * DD-592: [InitOptions.key] fills what the host did not pass: `popupOptions.publicKey` (popups and
+ * contact) and [InitOptions.analytics] as `AnalyticsKeys(key, key)`. The API accepts the app key as
+ * the integration too, and the SDK keeps using `integration` as its local storage scope. Old keys
+ * always win. Paridad con Web `resolveAppKey`.
+ */
+fun resolveAppKey(options: InitOptions): InitOptions {
+    val key = options.key?.trim().orEmpty()
+    if (key.isEmpty()) return options
+    val publicKey = options.popupOptions.publicKey?.takeIf { it.isNotBlank() } ?: key
+    return options.copy(
+        popupOptions = options.popupOptions.copy(publicKey = publicKey),
+        analytics = options.analytics ?: AnalyticsKeys(publicKey = key, integration = key),
+    )
+}
