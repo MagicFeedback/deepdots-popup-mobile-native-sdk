@@ -12,37 +12,20 @@ details table { font-size: 7pt; } summary { cursor: pointer; color: #1f5fbf; }
 hr { border: 0; border-top: 1px solid #ddd; margin: 16pt 0; } h2:has(+ *) { page-break-after: avoid; }
 a { color: #1f5fbf; }</style></head><body>
 <h1>Deepdots | Popup SDK Release Validation Report</h1>
-<p><strong>SDK:</strong> Deepdots native popup SDK <strong>0.8.0</strong> (Android <code>com.deepdots.sdk:shared-android:0.8.0</code> · iOS <code>DeepdotsSDK-SPM</code> 0.8.0)<br><strong>Validation date:</strong> 2026-12-03<br><strong>Platforms:</strong> iOS / Android<br><strong>Overall status:</strong> <strong>FAILED</strong><br><strong>Report type:</strong> Automated release validation, generated from the CI test results (no manual edits)</p>
+<p><strong>SDK:</strong> Deepdots native popup SDK <strong>0.8.0</strong> (Android <code>com.deepdots.sdk:shared-android:0.8.0</code> · iOS <code>DeepdotsSDK-SPM</code> 0.8.0)<br><strong>Validation date:</strong> 2026-12-03<br><strong>Platforms:</strong> iOS / Android<br><strong>Overall status:</strong> <strong>PASSED</strong><br><strong>Report type:</strong> Automated release validation, generated from the CI test results (no manual edits)</p>
 <hr>
 <h2>1. Executive Summary</h2>
 <p>SDK 0.8.0 was validated as published (Maven Central and Swift Package Manager) inside dedicated native test applications that integrate the SDK the same way a customer app does.</p>
-<p>Results (<a href="https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/47115155831/attempts/1">CI run</a>):</p>
+<p>Results (<a href="https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/47115155831/attempts/2">CI run</a>):</p>
 <ul>
-<li><strong>405</strong> automated test executions on <strong>15</strong> configurations (6 iOS, 9 Android)</li>
-<li><strong>385</strong> passed (4 on the automatic retry)</li>
+<li><strong>432</strong> automated test executions on <strong>16</strong> configurations (7 iOS, 9 Android)</li>
+<li><strong>409</strong> passed (5 on the automatic retry)</li>
 <li><strong>0</strong> failed</li>
-<li><strong>20</strong> not applicable on that platform</li>
+<li><strong>23</strong> not applicable on that platform</li>
 <li>Manual pass on real devices: <strong>pending</strong> (section 7)</li>
 </ul>
-<p><strong>iOS:</strong> FAILED · <strong>Android:</strong> PASSED</p>
-<p><strong>Validation status:</strong> <strong>FAILED</strong></p>
-<h3>Failures</h3>
-<table>
-<thead>
-<tr>
-<th>Platform</th>
-<th>Configuration</th>
-<th>Test</th>
-<th>Detail</th>
-</tr>
-</thead>
-<tbody><tr>
-<td>iOS</td>
-<td>—</td>
-<td>—</td>
-<td>Job failure without a failing test (cancelled or timed out)</td>
-</tr>
-</tbody></table>
+<p><strong>iOS:</strong> PASSED · <strong>Android:</strong> PASSED</p>
+<p><strong>Validation status:</strong> <strong>PASSED</strong></p>
 <h2>2. Test Results</h2>
 <table>
 <thead>
@@ -137,6 +120,7 @@ a { color: #1f5fbf; }</style></head><body>
 <th>A34 tablet debug</th>
 <th>A36 phone debug</th>
 <th>A36 phone release</th>
+<th>iOS 16.4 iPhone SE (3rd generation) Debug</th>
 <th>iOS 17.5 iPhone 15 Debug</th>
 <th>iOS 18 iPad (A16) Debug</th>
 <th>iOS 18 iPhone 16 Pro Debug no-frame-key</th>
@@ -147,6 +131,7 @@ a { color: #1f5fbf; }</style></head><body>
 </thead>
 <tbody><tr>
 <td>00-version</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -180,9 +165,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>checkout-time</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -216,9 +203,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>exit-checkout</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -252,6 +241,7 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>lang-da-shows</td>
@@ -264,6 +254,7 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>retry</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -273,6 +264,7 @@ a { color: #1f5fbf; }</style></head><body>
 </tr>
 <tr>
 <td>lang-en-hidden</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -306,9 +298,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>missing-navigation</td>
+<td>expected</td>
 <td>expected</td>
 <td>expected</td>
 <td>expected</td>
@@ -342,6 +336,7 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>offline</td>
@@ -354,6 +349,7 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>skip</td>
 <td>skip</td>
 <td>skip</td>
 <td>skip</td>
@@ -378,9 +374,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>skip</td>
 <td>skip</td>
 <td>skip</td>
+<td>skip</td>
 </tr>
 <tr>
 <td>path-targeting</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -414,9 +412,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>rate-delay</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -450,9 +450,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>rate-product</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -486,9 +488,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>rating-labels</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -522,9 +526,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>release-fixtures</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -558,9 +564,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>skip</td>
 <td>skip</td>
 <td>skip</td>
+<td>skip</td>
 </tr>
 <tr>
 <td>survey-missing</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -594,6 +602,7 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>survey-sdk-2.2.39</td>
@@ -612,9 +621,11 @@ a { color: #1f5fbf; }</style></head><body>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
+<td>pass</td>
 </tr>
 <tr>
 <td>survey-sdk-2.2.44</td>
+<td>pass</td>
 <td>pass</td>
 <td>pass</td>
 <td>pass</td>
@@ -724,6 +735,15 @@ a { color: #1f5fbf; }</style></head><body>
 <td>release (R8)</td>
 <td>0.8.0</td>
 <td>WebView 133.0.6943.137</td>
+<td>PASS</td>
+</tr>
+<tr>
+<td>iOS</td>
+<td>iOS-16-4</td>
+<td>iPhone SE (3rd generation) (simulator)</td>
+<td>Debug · Xcode_16.4</td>
+<td>0.8.0</td>
+<td>—</td>
 <td>PASS</td>
 </tr>
 <tr>
@@ -845,7 +865,7 @@ a { color: #1f5fbf; }</style></head><body>
 </tr>
 </tbody></table>
 <h2>6. Known Issues &amp; Limitations</h2>
-<p><strong>Known blocking issues:</strong> see Failures in section 1.</p>
+<p><strong>Known blocking issues:</strong> none identified.</p>
 <p><strong>Known non-blocking issues:</strong></p>
 <ul>
 <li>None.</li>
@@ -921,9 +941,9 @@ a { color: #1f5fbf; }</style></head><body>
 <li><strong>SDK version:</strong> 0.8.0</li>
 <li><strong>Release:</strong> <a href="https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/releases/tag/v0.8.0">GitHub release v0.8.0</a></li>
 <li><strong>Changelog:</strong> <a href="https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/blob/main/CHANGELOG.md">CHANGELOG</a></li>
-<li><strong>Test execution:</strong> <a href="https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/47115155831/attempts/1">CI run</a> (logs, screenshots and per-configuration artifacts)</li>
+<li><strong>Test execution:</strong> <a href="https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/47115155831/attempts/2">CI run</a> (logs, screenshots and per-configuration artifacts)</li>
 <li><strong>Validation date:</strong> 2026-12-03</li>
-<li><strong>Results file SHA-256:</strong> <code>bdba4163081199ad6f1d435ace72ce616a3dcb46762814b556e292dcb68db47f</code></li>
+<li><strong>Results file SHA-256:</strong> <code>54bb4c3f187a327ff877e7e4e5f8a3b3d65c78f18718ffb055cb441a0f6a0d0b</code></li>
 </ul>
 <h3>Release notes 0.8.0</h3>
 <p>Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.</p>

@@ -1,25 +1,18 @@
 {
   "version": "0.8.0",
-  "status": "FAILED",
+  "status": "PASSED",
   "platforms": {
-    "iOS": "FAILED",
+    "iOS": "PASSED",
     "Android": "PASSED"
   },
-  "failures": [
-    {
-      "platform": "iOS",
-      "row": "—",
-      "flow": "—",
-      "message": "Job failure without a failing test (cancelled or timed out)"
-    }
-  ],
+  "failures": [],
   "knownIssues": {},
   "counts": {
-    "executions": 405,
-    "passed": 385,
-    "retried": 4,
+    "executions": 432,
+    "passed": 409,
+    "retried": 5,
     "failed": 0,
-    "skipped": 20,
+    "skipped": 23,
     "known": 0
   }
 }
