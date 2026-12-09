@@ -4,6 +4,10 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.8.1 - 2026-12-09
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
 ### Added
 - **"Collect analytics" switch per app (DD-828).** The SDK reads the app's switch from the `X-Deepdots-Collect-Analytics` header of `GET /sdk/{key}/popups`. When it is `false` nothing goes to `POST /sdk/feedback` (sessions, screens, events, metrics, crashes) and the IP geolocation lookup is skipped; popups, their answers and contacts keep working. The value is remembered, so the next start sends nothing until the API confirms; when it is turned on again, what was held is sent. No header (older API) means on. `PopupsService.fetchPopupsResponse` is new, with a default built on `fetchPopups`, so custom services keep compiling. Same behaviour as the web SDK. Needs MagicFeedback_API#1055.
 
