@@ -554,7 +554,7 @@ class DeepdotsPopups {
         val delays = debugPopupsFetchRetryDelaysMs ?: POPUPS_FETCH_RETRY_DELAYS_MS
         for (attempt in 0..delays.size) {
             try {
-                return popupsService.fetchPopupsResponse(publicKey, buildFilterParam())
+                return popupsService.fetchPopupsResponse(publicKey, buildFilterParam(), isAnonymousUser())
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -2042,6 +2042,16 @@ class DeepdotsPopups {
     private fun setLastShown(popupId: String, timestamp: Long) {
         lastShown[popupId] = timestamp
         resolvedStorage?.putLong(lastShownStoragePrefix + popupId, timestamp)
+    }
+
+    /**
+     * DD-1060: el userId del GET es el anónimo del SDK (el host no pasó ninguno). Espejo del
+     * `anonymous` de `fetchPopupsFromServer` en Web.
+     */
+    private fun isAnonymousUser(): Boolean {
+        val tm = tracking ?: return false
+        val userId = SdkRuntime.userId
+        return !userId.isNullOrBlank() && tm.isAnonymous() && userId == tm.getUserId()
     }
 
     private fun buildFilterParam(): String? {
