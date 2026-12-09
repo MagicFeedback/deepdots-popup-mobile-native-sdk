@@ -1,25 +1,18 @@
 {
   "version": "0.8.1",
-  "status": "FAILED",
+  "status": "PASSED",
   "platforms": {
     "iOS": "PASSED",
-    "Android": "FAILED"
+    "Android": "PASSED"
   },
-  "failures": [
-    {
-      "platform": "Android",
-      "row": "A26 phone release",
-      "flow": "—",
-      "message": "No test ran: the emulator, simulator or build did not start"
-    }
-  ],
+  "failures": [],
   "knownIssues": {},
   "counts": {
-    "executions": 405,
-    "passed": 383,
+    "executions": 432,
+    "passed": 409,
     "retried": 1,
     "failed": 0,
-    "skipped": 22,
+    "skipped": 23,
     "known": 0
   }
 }
