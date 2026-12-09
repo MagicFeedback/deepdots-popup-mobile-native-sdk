@@ -181,6 +181,11 @@ class AnalyticsManager(
         for (name in activeMiniServices.keys.toList().asReversed()) exitMiniService(name)
     }
 
+    /** DD-828: vacía el buffer sin enviar nada (la app no recoge analytics). */
+    fun clear() {
+        lock.withLock { events.clear() }
+    }
+
     /**
      * Olvida lo que pertenecía al usuario anterior (user attributes + métricas) al cambiar de
      * usuario. NO toca el buffer de eventos: el cierre de sesión ya lo vació con la identidad
