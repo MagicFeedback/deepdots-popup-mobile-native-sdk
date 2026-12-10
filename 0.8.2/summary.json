@@ -1,0 +1,25 @@
+{
+  "version": "0.8.2",
+  "status": "FAILED",
+  "platforms": {
+    "iOS": "FAILED",
+    "Android": "PASSED"
+  },
+  "failures": [
+    {
+      "platform": "iOS",
+      "row": "iOS 17.5 iPhone 15 Debug",
+      "flow": "—",
+      "message": "No test ran: the emulator, simulator or build did not start"
+    }
+  ],
+  "knownIssues": {},
+  "counts": {
+    "executions": 405,
+    "passed": 385,
+    "retried": 1,
+    "failed": 0,
+    "skipped": 20,
+    "known": 0
+  }
+}
