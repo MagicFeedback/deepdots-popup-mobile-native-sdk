@@ -3,7 +3,7 @@
   "schemaVersion": 1,
   "package": "deepdots-popup-native-sdk",
   "platform": "native",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "artifacts": {
     "android": {
       "maven": "com.deepdots.sdk:shared-android",
