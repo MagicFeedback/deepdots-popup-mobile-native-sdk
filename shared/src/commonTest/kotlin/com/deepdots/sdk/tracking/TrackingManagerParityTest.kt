@@ -33,6 +33,15 @@ class TrackingManagerParityTest {
     // ───────── user_id ─────────
 
     @Test
+    fun is_anonymous_only_with_the_sdk_generated_id() {
+        // DD-1060: paridad con 'isAnonymous' de tracking-manager.test.ts.
+        assertTrue(mgr().isAnonymous())
+        kotlin.test.assertFalse(mgr(clientUserId = "client-123").isAnonymous())
+        kotlin.test.assertFalse(mgr(enabled = false).isAnonymous())
+        assertTrue(mgr(clientUserId = "  ").isAnonymous())
+    }
+
+    @Test
     fun generates_and_persists_a_user_id_when_the_client_provides_none() {
         val storage = InMemoryStorage()
         val id = mgr(storage).getUserId()

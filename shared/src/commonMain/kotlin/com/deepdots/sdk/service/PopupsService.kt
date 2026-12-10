@@ -54,6 +54,14 @@ interface PopupsService {
         PopupsResponse(fetchPopups(publicKey, filter), collectAnalytics = null)
 
     /**
+     * DD-1060: como [fetchPopupsResponse], marcando con `anonymous=true` que el userId del filtro
+     * es el id anónimo del SDK, para que el API no cree un contacto CRM por cada dispositivo. Un
+     * API anterior ignora el parámetro. Los servicios de test que no lo implementan siguen valiendo.
+     */
+    suspend fun fetchPopupsResponse(publicKey: String, filter: String?, anonymous: Boolean): PopupsResponse =
+        fetchPopupsResponse(publicKey, filter)
+
+    /**
      * Posts a popup event to the server.
      * Endpoint: POST /sdk/popups
      * @return the `sessionId` the backend stitched for this user, or null if it didn't send one
@@ -118,10 +126,14 @@ class DefaultPopupsService(
         val userId: String? = null,
     )
 
-    override suspend fun fetchPopupsResponse(publicKey: String, filter: String?): PopupsResponse {
+    override suspend fun fetchPopupsResponse(publicKey: String, filter: String?): PopupsResponse =
+        fetchPopupsResponse(publicKey, filter, anonymous = false)
+
+    override suspend fun fetchPopupsResponse(publicKey: String, filter: String?, anonymous: Boolean): PopupsResponse {
         val endpoint = "${baseUrl()}/sdk/$publicKey/popups"
         val response = httpClient.get(endpoint) {
             if (!filter.isNullOrBlank()) parameter("filter", filter)
+            if (anonymous) parameter("anonymous", "true")
         }
         return PopupsResponse(
             body = response.bodyAsText(),
