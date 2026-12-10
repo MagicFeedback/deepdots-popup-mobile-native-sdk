@@ -6,6 +6,8 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## 0.8.2 - 2026-12-10
 
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
 ### Changed
 - **The SDK's anonymous id is marked in `GET /sdk/{key}/popups` (DD-1060).** When the host passes no `userId` (in `metadata` or `setUserId()`), the request carries `anonymous=true` next to the filter. The API then serves the popups without creating a CRM contact for that device; the contact is created on the first popup event. Before, every phone that opened the app became a contact (`Contact <uuid>`), even if no popup was ever shown (Lemu: 7.3k in a week). An older API ignores the parameter. `PopupsService.fetchPopupsResponse(publicKey, filter, anonymous)` is new, with a default that calls the two-argument one, so custom services keep compiling. Same behaviour as the web SDK. Needs MagicFeedback_API (DD-1060).
 
