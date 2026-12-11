@@ -2,7 +2,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { gradleVersion, isGreater, nextVersion, promoteUnreleased, unreleasedBody, versionBody } from './release.mjs';
+import { gradleVersion, isGreater, nextVersion, promoteUnreleased, unreleasedBody, versionBody, withCompatLine } from './release.mjs';
+import { compatLineErrors } from './release/survey-compat.mjs';
 
 const CHANGELOG = `# Changelog
 
@@ -70,4 +71,25 @@ test('compara versiones', () => {
   assert.ok(isGreater('0.10.0', '0.9.0'));
   assert.ok(!isGreater('0.6.0', '0.6.0'));
   assert.ok(isGreater('1.0.0', '1.0.0-beta.1'));
+});
+
+const LINE = 'Survey SDK supported: 2.2.38, 2.2.39 (survey frontend 3.4.1, 3.6.0); bundled: 2.2.48.';
+
+test('withCompatLine pone la linea arriba de la seccion recien promovida y el gate la acepta', () => {
+  const out = withCompatLine(promoteUnreleased(CHANGELOG, '0.7.0', '2026-10-07'), '0.7.0', LINE);
+  assert.ok(out.includes(`## 0.7.0 - 2026-10-07\n\n${LINE}\n\n### Fixed\n\n- Algo arreglado.`));
+  assert.deepEqual(compatLineErrors(versionBody(out, '0.7.0'), LINE), []);
+  assert.equal(versionBody(out, '0.6.0'), '### Added\n\n- Algo nuevo.');
+});
+
+test('withCompatLine reemplaza la linea existente en vez de duplicarla', () => {
+  const once = withCompatLine(promoteUnreleased(CHANGELOG, '0.7.0', '2026-10-07'), '0.7.0', 'Survey SDK supported: 1.0.0 (survey frontend none); bundled: 1.0.0.');
+  const twice = withCompatLine(once, '0.7.0', LINE);
+  assert.equal(twice.split('Survey SDK supported:').length - 1, 1);
+  assert.equal(withCompatLine(twice, '0.7.0', LINE), twice);
+  assert.deepEqual(compatLineErrors(versionBody(twice, '0.7.0'), LINE), []);
+});
+
+test('withCompatLine falla si la seccion no existe', () => {
+  assert.throws(() => withCompatLine(CHANGELOG, '9.9.9', LINE), /9\.9\.9/);
 });
