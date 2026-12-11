@@ -100,7 +100,67 @@ data class InitOptions(
      * keys still work and, if you pass them too, they win. Paridad con Web `DeepdotsInitParams.key`.
      */
     val key: String? = null,
+    /**
+     * Qué detecta el SDK por sí solo (contrato común de los SDK de popups,
+     * `SDK-AUTO-DETECTION-CONTRACT.md`). Todo activado por defecto. Una llamada manual a la API
+     * de una señal (`onForeground`/`onBackground`, `setPath`, `attachContext`) apaga su
+     * detección en esta instancia: lo manual siempre manda. Ver [AutoTrack].
+     */
+    val autoTrack: AutoTrack = AutoTrack(),
+    /**
+     * Renombra la pantalla detectada sola (nombre de la Activity / Fragment / view controller,
+     * p. ej. `CheckoutActivity`). Devuelve el nombre o la ruta que quieras (`"checkout"` o
+     * `"/checkout"`); con `null` se usa el detectado. No se aplica a `setPath()`. Paridad con
+     * Web/RN/Flutter `screenName`.
+     */
+    val screenName: ((String) -> String?)? = null,
 ) {
+    /**
+     * The parameter list before `autoTrack`/`screenName` (0.8.x and older). Kotlin default
+     * arguments are not visible from Swift, so Swift apps pass every parameter: this keeps their
+     * existing `InitOptions(...)` call compiling, with auto-detection on by default. No defaults
+     * here on purpose.
+     */
+    constructor(
+        debug: Boolean?,
+        environment: Environment?,
+        mode: Mode?,
+        popupOptions: PopupOptions,
+        provideLang: () -> String?,
+        autoLaunch: Boolean?,
+        storage: KeyValueStorage?,
+        trackingEnabled: Boolean?,
+        analytics: AnalyticsKeys?,
+        onFeedbackSession: ((FeedbackSession) -> Unit)?,
+        geolocation: Boolean?,
+        contactAttributes: Map<String, Any?>?,
+        renderChrome: Boolean?,
+        showProgressBar: Boolean?,
+        metadata: Map<String, Any>?,
+        appearance: Appearance?,
+        key: String?,
+    ) : this(
+        debug = debug,
+        environment = environment,
+        mode = mode,
+        popupOptions = popupOptions,
+        provideLang = provideLang,
+        autoLaunch = autoLaunch,
+        storage = storage,
+        trackingEnabled = trackingEnabled,
+        analytics = analytics,
+        onFeedbackSession = onFeedbackSession,
+        geolocation = geolocation,
+        contactAttributes = contactAttributes,
+        renderChrome = renderChrome,
+        showProgressBar = showProgressBar,
+        metadata = metadata,
+        appearance = appearance,
+        key = key,
+        autoTrack = AutoTrack(),
+        screenName = null,
+    )
+
     /**
      * The parameter list before `key` (0.7.15 and older). Kotlin default arguments are not
      * visible from Swift, so Swift apps pass every parameter: this keeps their existing
@@ -206,3 +266,27 @@ fun resolveAppKey(options: InitOptions): InitOptions {
         analytics = options.analytics ?: AnalyticsKeys(publicKey = key, integration = key),
     )
 }
+
+/**
+ * Señales que el SDK detecta solo. Mismo nombre y forma en los cuatro SDK de popups
+ * (`autoTrack: { lifecycle, screens, scroll, clicks, errors }`).
+ *
+ * - [lifecycle]: foreground/background de la app (Android `ProcessLifecycleOwner`, iOS
+ *   `NotificationCenter`). Con él el host no llama a `onForeground()`/`onBackground()`.
+ * - [screens]: pantallas (`page_view`, `segments.path`, trigger `exit`) por el nombre de la
+ *   Activity / Fragment en Android y del view controller (`viewDidAppear`) en iOS.
+ * - [scroll], [clicks]: sin detección nativa todavía (`onScroll` / `triggerClick` siguen siendo
+ *   del host); existen por paridad de forma con el resto de SDK.
+ * - [errors]: crashes no capturados (Android `Thread.setDefaultUncaughtExceptionHandler`, iOS
+ *   `NSSetUncaughtExceptionHandler` + `setUnhandledExceptionHook`), encadenados al handler previo.
+ *
+ * El contexto para pintar el popup (la Activity actual / la key window) se detecta siempre;
+ * `attachContext()` lo fija a mano.
+ */
+data class AutoTrack(
+    val lifecycle: Boolean = true,
+    val screens: Boolean = true,
+    val scroll: Boolean = true,
+    val clicks: Boolean = true,
+    val errors: Boolean = true,
+)
