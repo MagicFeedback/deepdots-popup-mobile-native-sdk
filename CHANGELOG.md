@@ -4,6 +4,8 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.9.0 - 2026-12-11
+
 ### Added
 
 - **Automatic lifecycle, context, screens and Kotlin crashes: the host only calls `init`.**

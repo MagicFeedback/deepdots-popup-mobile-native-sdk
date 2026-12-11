@@ -49,7 +49,7 @@ Deepdots Popup SDK helps you:
 - Add Maven Central (already in demos) and depend on the published artifact:
 ```kotlin
 dependencies {
-    implementation("com.deepdots.sdk:shared-android:0.8.2")
+    implementation("com.deepdots.sdk:shared-android:0.9.0")
 }
 ```
 - Server mode uses your `publicKey` and remote popups. In the demo (`example-android/MainActivity.kt`), update `publicKey` and `metadata` (e.g., userId). Paths are set via `setPath("/home")`, `setPath("/detail/1")`, etc.
@@ -60,7 +60,7 @@ dependencies {
 ```
 
 ### iOS (Swift Package Manager - Binary) [Official]
-- Add package: `https://github.com/MagicFeedback/DeepdotsSDK-SPM`, version `0.8.2` (requires the release with `DeepdotsSDK-0.8.2.xcframework.zip` uploaded).
+- Add package: `https://github.com/MagicFeedback/DeepdotsSDK-SPM`, version `0.9.0` (requires the release with `DeepdotsSDK-0.9.0.xcframework.zip` uploaded).
 - **Recommended `Info.plist` key.** Add the following to your app's `Info.plist`. The popup is rendered with Compose Multiplatform, which uses this key to animate at 120 Hz on ProMotion devices. Without it the popup animates at 60 Hz. Before 0.7.2 the key was required (the app crashed when a popup opened without it):
   ```xml
   <key>CADisableMinimumFrameDurationOnPhone</key>
