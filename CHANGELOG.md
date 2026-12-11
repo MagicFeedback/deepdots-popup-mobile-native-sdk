@@ -6,6 +6,8 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## 0.9.0 - 2026-12-11
 
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
 ### Added
 
 - **Automatic lifecycle, context, screens and Kotlin crashes: the host only calls `init`.**
