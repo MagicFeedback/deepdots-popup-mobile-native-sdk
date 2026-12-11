@@ -7,6 +7,9 @@
 //     (gradle.properties + README/docs + release/compatibility.json), "## Unreleased" del CHANGELOG pasa a "## X.Y.Z - fecha",
 //     commit, push y PR a dev. Trabaja en un worktree temporal: tu checkout no se toca.
 //
+//     DD-1173: tambien escribe la linea "Survey SDK supported" (la misma que exige el gate de release;
+//     sin red: SURVEY_COMPAT_OFFLINE=1 la omite).
+//
 //   node scripts/release.mjs tag [--yes] [--no-watch]
 //     Cuando la PR esta fusionada: comprueba lo mismo que .github/workflows/release.yml
 //     (version, CHANGELOG, que no existan el tag ni la release), etiqueta vX.Y.Z sobre
@@ -22,6 +25,7 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { pathToFileURL } from 'node:url';
 import { evaluateRelease } from './release/required-checks.mjs';
+import { codeFacts, compatLine, fetchRegistry, HTML_KT, LINE_PREFIX, SURVEY_SDK_KT } from './release/survey-compat.mjs';
 
 const REPO = 'MagicFeedback/deepdots-popup-mobile-native-sdk';
 const SPM_REPO = 'MagicFeedback/DeepdotsSDK-SPM';
@@ -109,6 +113,28 @@ export function versionBody(changelog, version) {
   return (m && m[1].trim()) || null;
 }
 
+/** Pone `line` como primera linea del cuerpo de "## X.Y.Z"; si ya hay una "Survey SDK supported:", la reemplaza. */
+export function withCompatLine(changelog, version, line) {
+  const esc = version.replace(/\./g, '\\.');
+  const m = new RegExp(`^## ${esc}(?:[ \\t][^\\n]*)?\\n`, 'm').exec(changelog);
+  if (!m) throw new Error(`El CHANGELOG no tiene seccion "## ${version}".`);
+  const start = m.index + m[0].length;
+  const rest = changelog.slice(start);
+  const end = rest.search(/^## /m);
+  const body = end === -1 ? rest : rest.slice(0, end);
+  const after = end === -1 ? '' : rest.slice(end);
+  const lines = body.split('\n');
+  const i = lines.findIndex((l) => l.trim().startsWith(LINE_PREFIX));
+  let newBody;
+  if (i >= 0) {
+    lines[i] = line;
+    newBody = lines.join('\n');
+  } else {
+    newBody = `\n${line}\n\n${body.replace(/^\n+/, '')}`;
+  }
+  return changelog.slice(0, start) + newBody + after;
+}
+
 // ---------- versiones ----------
 
 export function nextVersion(current, bump) {
@@ -158,7 +184,24 @@ async function prepare(bump, { dryRun }) {
   let error = null;
   try {
     const date = new Date().toISOString().slice(0, 10);
-    writeFileSync(join(dir, 'CHANGELOG.md'), promoteUnreleased(changelog, version, date));
+    let promoted = promoteUnreleased(changelog, version, date);
+    // DD-1173: la linea de compatibilidad con los surveys, calculada con el mismo codigo que el gate.
+    const { supported, bundled } = codeFacts({ surveySdk: showFile(BASE_REF, SURVEY_SDK_KT), html: showFile(BASE_REF, HTML_KT) });
+    if (!supported || !bundled) throw new Error(`No encuentro SUPPORTED_SURVEY_SDK_VERSIONS (${SURVEY_SDK_KT}) / MAGICFEEDBACK_VERSION (${HTML_KT}) en ${BASE_REF}.`);
+    let registry = null;
+    try {
+      registry = await fetchRegistry();
+    } catch (e) {
+      const msg = `No se pudo leer el registro de versiones de surveys: ${e.message}.`;
+      if (process.env.SURVEY_COMPAT_OFFLINE !== '1') throw new Error(`${msg} Sin el no se puede escribir la linea "Survey SDK supported"; en una emergencia, SURVEY_COMPAT_OFFLINE=1 la omite.`);
+      console.warn(`  ⚠ ${msg} SURVEY_COMPAT_OFFLINE=1: release sin linea de compatibilidad (anadela a mano).`);
+    }
+    if (registry) {
+      const { line } = compatLine({ supported, bundled, registry });
+      step(line);
+      promoted = withCompatLine(promoted, version, line);
+    }
+    writeFileSync(join(dir, 'CHANGELOG.md'), promoted);
     // bump_version.sh es la fuente de la verdad de que ficheros llevan la version.
     run('bash', ['scripts/bump_version.sh', version], { cwd: dir });
     if (gradleVersion(readFileSync(join(dir, 'gradle.properties'), 'utf8')) !== version)
