@@ -11,6 +11,7 @@ plugins {
     id("maven-publish")
     id("signing")
     alias(libs.plugins.kotlinSerialization)
+    alias(libs.plugins.roborazzi)
 }
 
 group = providers.gradleProperty("PUBLISHING_GROUP").orNull ?: "com.deepdots"
@@ -154,7 +155,27 @@ kotlin {
         commonTest.dependencies { implementation(libs.kotlin.test) }
         // ReleaseContractTest lee InitOptions por reflexión para generar release/config.schema.json.
         val androidUnitTest by getting {
-            dependencies { implementation(kotlin("reflect")) }
+            dependencies {
+                implementation(kotlin("reflect"))
+                // Pruebas de UI en la JVM (DD-269 toques de dedo, DD-270 capturas por tamaño):
+                // Compose de verdad sobre Robolectric, sin emulador.
+                implementation(libs.robolectric)
+                implementation(libs.compose.ui.test.junit4)
+                implementation(libs.roborazzi)
+                implementation(libs.roborazzi.compose)
+                implementation(libs.roborazzi.rule)
+            }
+        }
+        // DD-273: las comprobaciones clave del popup en dispositivos reales (Firebase Test Lab) y
+        // en el emulador. Las mismas que DD-269/DD-270, pero con el WebView de verdad y el survey
+        // «SDK Test App · Simple» de DEV. Dispositivos: testlab/devices.yml.
+        val androidInstrumentedTest by getting {
+            dependencies {
+                implementation(libs.androidx.test.runner)
+                implementation(libs.androidx.testExt.junit)
+                implementation(libs.compose.ui.test.junit4)
+                implementation(libs.kotlin.test)
+            }
         }
     }
 
@@ -167,8 +188,15 @@ android {
     compileSdk = libs.versions.android.compileSdk.get().toInt()
     defaultConfig {
         minSdk = libs.versions.android.minSdk.get().toInt()
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Viajan dentro del AAR y R8 las aplica en la app del cliente.
         consumerProguardFiles("consumer-rules.pro")
+    }
+    testOptions {
+        unitTests { isIncludeAndroidResources = true }
+        // APK de las pruebas en dispositivo (DD-273): sin esto sale con targetSdk = minSdk y
+        // Android 14+ abre el aviso "app para una versión antigua", que se queda el foco.
+        targetSdk = libs.versions.android.targetSdk.get().toInt()
     }
     packaging { resources { excludes += "/META-INF/{AL2.0,LGPL2.1}" } }
     buildTypes { getByName("release") { isMinifyEnabled = false }; getByName("debug") { } }
@@ -186,7 +214,10 @@ java {
     }
 }
 
-dependencies { debugImplementation(compose.uiTooling) }
+dependencies {
+    debugImplementation(compose.uiTooling)
+    debugImplementation(libs.compose.ui.test.manifest)
+}
 
 val copyAarToDist by tasks.registering(Copy::class) {
     dependsOn(tasks.named("assembleRelease"))

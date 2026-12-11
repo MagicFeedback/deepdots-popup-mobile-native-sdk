@@ -58,6 +58,7 @@ iOS quits, and the new run starts on the next launch).
 | `start` | `home` · `shop` · `cart` · `checkout` · `account` | First screen (not saved). |
 | `visual` | `1` | The Lab log shows its lines without the time (one-shot): the visual regression flows (DD-28) use it so screenshots do not change between runs. |
 | `consent` | `all` · `necessary` | The cookie choice is already made: no cookie dialog at launch, as in a host app without one (a popup at app start shows right away instead of waiting for the dialog). |
+| `reset` | `1` | iOS: clears what the SDK stored (cooldowns, user id) at launch, like **Reset** in the Lab panel (one-shot). The XCUITests of DD-273 use it. |
 
 **Reset** in the Lab panel clears the SDK's storage (cooldowns, user id) and the cookie choice.
 
@@ -87,6 +88,7 @@ Surveys are the MF-3243 ones: «SDK Test App · Simple» `5581b5a0-…` and «Co
 | `checkout-time` | `time_on_page` 3 s | `path: /checkout` | simple |
 | `exit-checkout` | `exit` 2 s | leaving `/checkout` | simple |
 | `rate-product` | `event` `rate_product` (bottom sheet) | — | complex |
+| `rate-delay` | `event` `rate_product` + Delay 8 s (`delaySeconds`) | — (navigating away cancels it) | simple |
 | `help-click` | `click` `help-button` | — | simple |
 | `redisplay` | `time_on_page` 2 s | `path: /account`, cooldown `SHOWED` 1 day | simple |
 | `not-on-cart` | `time_on_page` 2 s | `excludedPaths: /cart, /checkout` | simple |
@@ -163,6 +165,15 @@ Central has one that is not in the list. *Run workflow* takes another list and c
 videos. Android runs on an
 `ubuntu-latest` emulator (API 34), iOS on `macos-15` (Xcode 16.4, iPhone 16). Each job uploads
 the device log, the `[lab]` lines, JUnit, Maestro output and, with recording, one MP4 per flow.
+
+**Parallel parts:** a run with more than 12 flows (the release PR, the full suite) is split into
+4 parts per platform and version by `scripts/plan-shards.py`: 3 parts of the suite (round-robin,
+~17 flows each) and one with the `visual/` flows plus the small-screen pass. iOS builds the SDK
+and the app once ("iOS build · SDK …", ~10 min) and every part installs that build. On the
+release PR that is ~10 min + ~45 min per part in parallel (iOS), instead of one ~2.5 h job.
+"Android · SDK local" and "iOS · SDK local" sum the parts up: those are the checks the release
+gate requires. *Run workflow* takes `parts` to force a number. Uploads retry and never turn a
+check red; only the suite and the visual compare do.
 
 **Pull requests run a short suite:** only the first version of `sdk-versions.json`, and only the
 flows the PR adds or changes plus a smoke test (`00-version`, `checkout-time`). The apps use the

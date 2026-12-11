@@ -22,6 +22,12 @@ data class ScreenVisit(
     val entry: Long,
     val exit: Long,
     val durationSeconds: Long,
+    /**
+     * The mini-service active when the screen was ENTERED (null if none). The visit is only
+     * written when the screen is left, and by then the host may already have entered or left a
+     * mini-service, so the tag at that moment is the wrong one (DD-674). Mirror of Web.
+     */
+    val miniService: String? = null,
 )
 
 /**
@@ -74,11 +80,14 @@ fun normalizeScreen(href: String): String {
 
 class NavigationObserver(
     private val now: () -> Long = { currentTimeMillis() },
+    /** The active mini-service, read when a screen is entered and carried on its visit. */
+    private val miniService: (() -> String?)? = null,
 ) {
     private val listeners = mutableListOf<(ScreenVisit) -> Unit>()
     private var currentScreen: String? = null
     private var currentPath: String? = null
     private var entryAt: Long = 0
+    private var entryMiniService: String? = null
     /**
      * Última ruta recibida (`begin`/`visit`), aunque ya no haya pantalla en curso. Es la que
      * retoma `restart()`: en Web se lee `window.location`; aquí la navegación solo entra por
@@ -96,6 +105,7 @@ class NavigationObserver(
         currentScreen = normalizeScreen(href)
         currentPath = screenPath(href)
         entryAt = now()
+        entryMiniService = readMiniService()
     }
 
     /** Navega a una pantalla nueva: cierra la anterior (emite visita) y abre la nueva. */
@@ -110,6 +120,13 @@ class NavigationObserver(
         currentScreen = normalizeScreen(href)
         currentPath = nextPath
         entryAt = now()
+        entryMiniService = readMiniService()
+    }
+
+    private fun readMiniService(): String? = try {
+        miniService?.invoke()
+    } catch (_: Throwable) {
+        null
     }
 
     /** Cierra la pantalla actual emitiendo su visita (app a background / fin de sesión). */
@@ -171,6 +188,7 @@ class NavigationObserver(
             entry = entryAt,
             exit = exit,
             durationSeconds = secondsSinceEntry(exit),
+            miniService = entryMiniService,
         )
         for (l in listeners.toList()) {
             try {

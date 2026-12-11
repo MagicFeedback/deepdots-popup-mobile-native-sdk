@@ -6,6 +6,15 @@ import com.deepdots.sdk.storage.KeyValueStorage
 enum class Mode { Client, Server }
 
 /**
+ * Light or dark popup and survey chosen by the host app. [System] follows the device setting
+ * (Android `uiMode`, iOS `traitCollection`). Set it with `InitOptions.appearance` or change it
+ * later with `DeepdotsPopups.setAppearance`. `null` (default) lets the survey Style colours
+ * decide. In dark, the Style's optional `dark` colours are used, else a default dark palette.
+ * Same values as the web SDK (`'system' | 'light' | 'dark'`).
+ */
+enum class Appearance { System, Light, Dark }
+
+/**
  * Backend environment the SDK should talk to.
  *
  * Defaults to [Production] (https://api.deepdots.com). Set [Development] to point
@@ -79,6 +88,18 @@ data class InitOptions(
      * inicio y antes de completar. Paridad con Web/RN `DeepdotsInitParams.showProgressBar`.
      */
     val showProgressBar: Boolean? = null,
+    val metadata: Map<String, Any>? = null, // arbitrary host-supplied metadata forwarded to the backend
+    /**
+     * Light or dark popup and survey from the app ([Appearance]). `null` (default) lets the survey
+     * Style colours decide. Can be changed later with `DeepdotsPopups.setAppearance`.
+     */
+    val appearance: Appearance? = null,
+    /**
+     * DD-592: app key of the Analytics (Integrations › Analytics). One key for analytics, popups
+     * and contacts: with it you need neither `popupOptions.publicKey` nor [analytics]. The old
+     * keys still work and, if you pass them too, they win. Paridad con Web `DeepdotsInitParams.key`.
+     */
+    val key: String? = null,
     /**
      * Qué detecta el SDK por sí solo (contrato común de los SDK de popups,
      * `SDK-AUTO-DETECTION-CONTRACT.md`). Todo activado por defecto. Una llamada manual a la API
@@ -93,14 +114,100 @@ data class InitOptions(
      * Web/RN/Flutter `screenName`.
      */
     val screenName: ((String) -> String?)? = null,
-    val metadata: Map<String, Any>? = null // arbitrary host-supplied metadata forwarded to the backend
 ) {
     /**
-     * La lista de parámetros anterior a `autoTrack`/`screenName`, sin defaults. Swift no ve los
-     * argumentos por defecto de Kotlin y pasa TODOS los parámetros: sin esto, un host de iOS que
-     * ya llamaba a `InitOptions(debug:…metadata:)` dejaría de compilar. Detección automática con
-     * los valores por defecto. En Kotlin, una llamada con todos estos argumentos resuelve aquí y
-     * equivale a la del constructor principal.
+     * The parameter list before `autoTrack`/`screenName` (0.8.x and older). Kotlin default
+     * arguments are not visible from Swift, so Swift apps pass every parameter: this keeps their
+     * existing `InitOptions(...)` call compiling, with auto-detection on by default. No defaults
+     * here on purpose.
+     */
+    constructor(
+        debug: Boolean?,
+        environment: Environment?,
+        mode: Mode?,
+        popupOptions: PopupOptions,
+        provideLang: () -> String?,
+        autoLaunch: Boolean?,
+        storage: KeyValueStorage?,
+        trackingEnabled: Boolean?,
+        analytics: AnalyticsKeys?,
+        onFeedbackSession: ((FeedbackSession) -> Unit)?,
+        geolocation: Boolean?,
+        contactAttributes: Map<String, Any?>?,
+        renderChrome: Boolean?,
+        showProgressBar: Boolean?,
+        metadata: Map<String, Any>?,
+        appearance: Appearance?,
+        key: String?,
+    ) : this(
+        debug = debug,
+        environment = environment,
+        mode = mode,
+        popupOptions = popupOptions,
+        provideLang = provideLang,
+        autoLaunch = autoLaunch,
+        storage = storage,
+        trackingEnabled = trackingEnabled,
+        analytics = analytics,
+        onFeedbackSession = onFeedbackSession,
+        geolocation = geolocation,
+        contactAttributes = contactAttributes,
+        renderChrome = renderChrome,
+        showProgressBar = showProgressBar,
+        metadata = metadata,
+        appearance = appearance,
+        key = key,
+        autoTrack = AutoTrack(),
+        screenName = null,
+    )
+
+    /**
+     * The parameter list before `key` (0.7.15 and older). Kotlin default arguments are not
+     * visible from Swift, so Swift apps pass every parameter: this keeps their existing
+     * `InitOptions(...)` call compiling. No defaults here on purpose.
+     */
+    constructor(
+        debug: Boolean?,
+        environment: Environment?,
+        mode: Mode?,
+        popupOptions: PopupOptions,
+        provideLang: () -> String?,
+        autoLaunch: Boolean?,
+        storage: KeyValueStorage?,
+        trackingEnabled: Boolean?,
+        analytics: AnalyticsKeys?,
+        onFeedbackSession: ((FeedbackSession) -> Unit)?,
+        geolocation: Boolean?,
+        contactAttributes: Map<String, Any?>?,
+        renderChrome: Boolean?,
+        showProgressBar: Boolean?,
+        metadata: Map<String, Any>?,
+        appearance: Appearance?,
+    ) : this(
+        debug = debug,
+        environment = environment,
+        mode = mode,
+        popupOptions = popupOptions,
+        provideLang = provideLang,
+        autoLaunch = autoLaunch,
+        storage = storage,
+        trackingEnabled = trackingEnabled,
+        analytics = analytics,
+        onFeedbackSession = onFeedbackSession,
+        geolocation = geolocation,
+        contactAttributes = contactAttributes,
+        renderChrome = renderChrome,
+        showProgressBar = showProgressBar,
+        metadata = metadata,
+        appearance = appearance,
+        key = null,
+    )
+
+    /**
+     * The parameter list before `appearance` (0.7.12 and older). Kotlin default arguments are not
+     * visible from Swift, so Swift apps pass every parameter: this keeps their existing
+     * `InitOptions(...)` call compiling. No defaults here on purpose, so Kotlin calls that name only
+     * some parameters keep resolving to the primary constructor.
      */
     constructor(
         debug: Boolean?,
@@ -133,9 +240,8 @@ data class InitOptions(
         contactAttributes = contactAttributes,
         renderChrome = renderChrome,
         showProgressBar = showProgressBar,
-        autoTrack = AutoTrack(),
-        screenName = null,
         metadata = metadata,
+        appearance = null,
     )
 }
 
@@ -144,6 +250,22 @@ data class ShowOptions(
     val productId: String,
     val data: Map<String, Any>? = null
 )
+
+/**
+ * DD-592: [InitOptions.key] fills what the host did not pass: `popupOptions.publicKey` (popups and
+ * contact) and [InitOptions.analytics] as `AnalyticsKeys(key, key)`. The API accepts the app key as
+ * the integration too, and the SDK keeps using `integration` as its local storage scope. Old keys
+ * always win. Paridad con Web `resolveAppKey`.
+ */
+fun resolveAppKey(options: InitOptions): InitOptions {
+    val key = options.key?.trim().orEmpty()
+    if (key.isEmpty()) return options
+    val publicKey = options.popupOptions.publicKey?.takeIf { it.isNotBlank() } ?: key
+    return options.copy(
+        popupOptions = options.popupOptions.copy(publicKey = publicKey),
+        analytics = options.analytics ?: AnalyticsKeys(publicKey = key, integration = key),
+    )
+}
 
 /**
  * Señales que el SDK detecta solo. Mismo nombre y forma en los cuatro SDK de popups

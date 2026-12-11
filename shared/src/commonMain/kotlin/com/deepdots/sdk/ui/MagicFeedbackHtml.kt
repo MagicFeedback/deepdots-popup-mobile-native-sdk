@@ -3,10 +3,11 @@ package com.deepdots.sdk.ui
 import com.deepdots.sdk.SdkRuntime
 import com.deepdots.sdk.analytics.resolveLanguage
 import com.deepdots.sdk.models.PopupFont
+import com.deepdots.sdk.models.Theme
 import com.deepdots.sdk.tracking.buildSurveyIdentity
 
 // Centralized MagicFeedback package version used for all CDN URLs
-internal const val MAGICFEEDBACK_VERSION: String = "2.2.39"
+internal const val MAGICFEEDBACK_VERSION: String = "2.2.48"
 
 /**
  * Version de `@magicfeedback/popup-sdk` de la que se sirve la hoja de estilos del survey.
@@ -22,7 +23,7 @@ internal const val MAGICFEEDBACK_VERSION: String = "2.2.39"
  * con su CSS re-vendorizado y apuntar aqui a esa version; mientras ese npm no este publicado,
  * el WebView pedira una URL que no existe y el survey saldra sin estilos.
  */
-internal const val POPUP_SDK_CSS_VERSION: String = "1.18.0"
+internal const val POPUP_SDK_CSS_VERSION: String = "1.22.0"
 
 /**
  * Common HTML builder for MagicFeedback survey popup used by Android/iOS WebViews.
@@ -45,7 +46,13 @@ internal fun buildMagicFeedbackHtml(
     lang: String? = resolveLanguage(SdkRuntime.provideLang?.invoke()),
     // DD-70: `surveyFrontend.sdkVersion` del popup (versión asignada al survey en el Admin).
     surveySdkVersion: String? = null,
+    // DD-240: modo forzado por la app. `null` = el survey decide por los colores del Style (DD-238).
+    colorMode: Theme? = null,
 ): String {
+    // Opción `mode` del survey SDK (DD-238); las versiones sin ella la ignoran. Valor fijo, no del API.
+    val modeOptionJs = surveyModeOption(colorMode)?.let { "mode: '$it'," } ?: ""
+    // Esquema de la página (scroll, controles fuera del formulario): oscuro solo si la app lo fuerza.
+    val pageColorScheme = if (colorMode == Theme.Dark) "dark" else "light"
     val surveySdk = chooseSurveySdkVersion(surveySdkVersion)
     if (surveySdk.isProblem) println("[DeepdotsPopups] ${surveySdk.describe()}")
     else if (SdkRuntime.debug) println("[DeepdotsPopups] ${surveySdk.describe()}")
@@ -178,13 +185,13 @@ internal fun buildMagicFeedbackHtml(
     return """
         <html><head>
           <meta name='viewport' content='width=device-width, initial-scale=1.0'/>
-          <!-- Render the survey in light mode only. The host app may be in system dark mode,
-               which otherwise leaks into the WebView (prefers-color-scheme: dark) and turns the
-               survey background/text dark and illegible. Native side also forces a light UI style. -->
-          <meta name='color-scheme' content='light'/>
+          <!-- Page scheme: light unless the app forces dark (DD-240). The device's dark mode must
+               not leak in on its own (prefers-color-scheme: dark turned text dark on a light
+               card). The survey's own palette comes from the survey SDK (DD-238). -->
+          <meta name='color-scheme' content='$pageColorScheme'/>
           <style>
             $fontFaceCss
-            :root{color-scheme:light;}
+            :root{color-scheme:$pageColorScheme;}
             html,body{margin:0;padding:0;height:100%;background:transparent;font-family:$fontFamilyValue;}
             /* Allow the survey to scroll vertically inside the WebView, never horizontally. */
             body{overflow-x:hidden;overflow-y:auto;-webkit-overflow-scrolling:touch;font-size:15px;line-height:1.4;}
@@ -213,6 +220,12 @@ internal fun buildMagicFeedbackHtml(
             /* Cada pregunta va en un bloque con 12px más de padding y fondo blanco sobre la
                tarjeta (también blanca), así que ese sangrado no se ve: solo desalinea. */
             .magicfeedback-div{padding-left:0;padding-right:0;}
+            /* Una palabra o URL larga sin espacios (enunciado, subtítulo, texto de una página
+               informativa) se corta y baja de línea en vez de salirse por la derecha (Lemu,
+               23-nov: "Hehehe…" en el paso 5). break-word y no anywhere: solo parte la palabra
+               que no cabe y no cambia el ancho mínimo, así que los números de la escala y los
+               botones no se estrechan. */
+            #dd-content{overflow-wrap:break-word;}
           </style>
         </head>
         <body class="deepdots-popup">
@@ -265,6 +278,16 @@ ${PopupReveal.REVEAL_JS}
                   var form = document.getElementById('dd-form-wrapper'); if (form) { form.style.display = 'none'; }
                   var done = document.getElementById('mf-success'); if (!done) return;
                   done.innerHTML = successMessageHtml || '<p>Thank you for your feedback!</p>';
+                  // El gracias va fuera del contenedor del survey, donde el CSS del survey sigue en su
+                  // paleta clara: en tarjeta oscura salía gris sobre oscuro (DD-248). Copia los
+                  // colores de texto del contenedor (los oscuros si está en modo oscuro).
+                  var mfc = document.querySelector('.magicfeedback-container');
+                  if (mfc) {
+                    var mcs = getComputedStyle(mfc);
+                    var sec = mcs.getPropertyValue('--mf-text-secondary');
+                    if (sec) { done.style.setProperty('--mf-text-secondary', sec.trim()); }
+                    done.style.color = mcs.color;
+                  }
                   done.style.display = 'block';
                   // Si el usuario había hecho scroll en la última pregunta, el mensaje quedaría
                   // fuera de la vista: el WebView encoge a su alto y el scroll se queda abajo.
@@ -302,6 +325,47 @@ ${PopupReveal.REVEAL_JS}
                   new ResizeObserver(function(){ ddReportHeight(); }).observe(document.getElementById('dd-content'));
                 }
               } catch(e){ console.error('[MagicFeedback] ResizeObserver error', e); }
+              // Campo de texto a la vista con el teclado abierto. Al salir el teclado el popup
+              // sube y encoge, el WebView se queda más bajo y el campo enfocado (una pregunta de
+              // texto debajo de un enunciado largo) quedaba bajo el borde: se escribía sin ver
+              // lo escrito. Al encoger el WebView (resize) o al enfocar un campo, se lleva al
+              // centro de lo que se ve. ES5 (WebViews viejos): scrollIntoView con opciones y, si
+              // el motor no las entiende, la forma antigua.
+              function ddKeepFocusedFieldVisible(){
+                try {
+                  var el = document.activeElement;
+                  if (!el || !el.tagName) { return; }
+                  var tag = el.tagName.toLowerCase();
+                  if (tag !== 'input' && tag !== 'textarea' && !el.isContentEditable) { return; }
+                  var r = el.getBoundingClientRect();
+                  var vh = window.innerHeight || document.documentElement.clientHeight;
+                  // El enunciado de la pregunta también tiene que verse, no solo el campo: con la
+                  // encuesta ajustada a la tarjeta, centrar el campo dejaba el enunciado fuera en
+                  // un móvil pequeño (pruebas visuales 360x640, 23-nov-2026). Se sube el bloque de
+                  // la pregunta (.magicfeedback-div) si caben el enunciado y la primera línea
+                  // del campo; si no, el campo arriba del todo.
+                  var box = el.parentNode;
+                  while (box && box.classList && !box.classList.contains('magicfeedback-div')) { box = box.parentNode; }
+                  if (!box || !box.getBoundingClientRect) { box = null; }
+                  var top = r.top;
+                  var target = el;
+                  if (box) {
+                    var b = box.getBoundingClientRect();
+                    if ((r.top - b.top) + Math.min(r.height, 32) <= vh) { target = box; top = b.top; }
+                  }
+                  if (top >= 0 && r.top + Math.min(r.height, 32) <= vh) { return; }
+                  try { target.scrollIntoView({ block: 'start' }); } catch(e1) { target.scrollIntoView(true); }
+                } catch(e){ console.error('[MagicFeedback] focus scroll error', e); }
+              }
+              // El WebView también sube el campo enfocado por su cuenta cuando encoge, y lo hace
+              // después del primer aviso: se repite para quedar por detrás de ese scroll.
+              function ddKeepFocusedFieldVisibleSoon(first){
+                setTimeout(ddKeepFocusedFieldVisible, first);
+                setTimeout(ddKeepFocusedFieldVisible, first + 400);
+                setTimeout(ddKeepFocusedFieldVisible, first + 900);
+              }
+              window.addEventListener('resize', function(){ ddKeepFocusedFieldVisibleSoon(120); });
+              document.addEventListener('focusin', function(){ ddKeepFocusedFieldVisibleSoon(350); });
               function initMF(){
                 try {
                   if (window.magicfeedback && !initialized) {
@@ -426,6 +490,7 @@ ${PopupReveal.REVEAL_JS}
                       // lo aplica despues de afterSubmitEvent/onBackEvent, cuando ya se ha soltado el
                       // bloqueo de carga. Las versiones sin la opcion la ignoran.
                       autofocus: 'navigation',
+                      $modeOptionJs
                       customMetaData: $customMetaJsArray
                     }).catch(function(e){ console.error(e); emit('error:init'); });
                     return true;

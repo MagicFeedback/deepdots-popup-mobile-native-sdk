@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,6 +27,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -36,6 +39,8 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -61,18 +66,34 @@ fun PopupView(
      * espera vencido). La capa de plataforma lo usa para sacar de la pantalla su contenedor
      * mientras tanto, que es lo que evita además comerse los toques del usuario.
      */
-    onReady: () -> Unit = {}
+    onReady: () -> Unit = {},
+    /**
+     * Rectángulo de la tarjeta (dp = puntos en iOS) cada vez que se coloca. Lo usa iOS para que un
+     * popup que no bloquea (DD-334) deje pasar a la app los toques fuera de la tarjeta.
+     */
+    onCardBounds: (CardBounds) -> Unit = {},
 ) {
-    val primaryColorDefault = Color(0xFF1E293B)
-    var primaryColor by remember { mutableStateOf(primaryColorDefault) }
+    // Colores del Style del survey (llegan con el `loaded`). `dark*` = bloque opcional `dark` (DD-239).
+    var stylePrimaryColor by remember { mutableStateOf<Color?>(null) }
     var bgColorOverride by remember { mutableStateOf<Color?>(null) }
+    var darkPrimaryColor by remember { mutableStateOf<Color?>(null) }
+    var darkBgOverride by remember { mutableStateOf<Color?>(null) }
+    var darkProgressBarColor by remember { mutableStateOf<Color?>(null) }
     var didApplyLoadedOnce by remember { mutableStateOf(false) }
 
-    val bgColor = bgColorOverride ?: when (popup.style.theme) {
-        Theme.Light -> Color.White
-        Theme.Dark -> Color(0xFF2B2B2B)
-    }
-    val textColor = if (popup.style.theme == Theme.Light) Color.Black else Color.White
+    // Modo forzado por la app (DD-240): Light/Dark, o System = el del dispositivo. `null` = la app
+    // no dice nada y deciden los colores del Style (DD-246). Ambas entradas son estado de Compose:
+    // el marco se recolorea si la app o el dispositivo cambian con el popup abierto.
+    val forcedMode = resolveForcedMode(SdkRuntime.appearance, isSystemInDarkTheme())
+    // El survey (WebView) recibe el modo una vez, al abrir: su HTML se construye una sola vez.
+    val surveyMode = remember { forcedMode }
+    // Fondo, texto, X y pista del progreso salen del fondo FINAL, no del theme (DD-246). En oscuro
+    // forzado, el `dark` del Style (DD-239) o un oscuro por defecto.
+    val chromeColors = PopupContrast.colorsFor(bgColorOverride, popup.style.theme, forcedMode, darkBgOverride)
+    val bgColor = chromeColors.background
+    val textColor = chromeColors.text
+    val primaryColor = PopupContrast.primaryFor(stylePrimaryColor, darkPrimaryColor, chromeColors.isDark)
+    val onPrimaryColor = PopupContrast.onPrimary(primaryColor, chromeColors.isDark)
     val paragraphs = remember(popup.message) { parsePopupHtml(popup.message) }
 
     // Apertura diferida (paridad con Web): el popup se monta invisible y se enseña cuando el
@@ -149,6 +170,7 @@ fun PopupView(
     var platformShowProgressBar by remember { mutableStateOf(false) }
     var progressShowUnit by remember { mutableStateOf(true) }
     var progressUnit by remember { mutableStateOf(ProgressUnit.Fraction) }
+    var progressMode by remember { mutableStateOf(ProgressMode.Current) }
     var progressBarColor by remember { mutableStateOf(Color(0xFF22C55E)) }
 
     var customFontFamily by remember { mutableStateOf<FontFamily?>(null) }
@@ -160,12 +182,14 @@ fun PopupView(
     var imageMaxHeight by remember { mutableStateOf(80.dp) }
     var imageAlignment by remember { mutableStateOf(Alignment.Center) }
     var imageHorizontalPadding by remember { mutableStateOf(PaddingValues(0.dp)) }
-    var popupMaxWidth by remember { mutableStateOf(420.dp) }
+    var popupMaxWidth by remember { mutableStateOf(cardMaxWidthFor(popup.style.size)) }
     var popupMaxHeightFraction by remember { mutableStateOf(0.9f) }
 
     // renderChrome=false (InitOptions): sin scrim ni tarjeta; el host controla el marco visual.
     // El survey (header cerrar + footer) sigue funcional. Paridad con Web/RN.
     val chrome = SdkRuntime.renderChrome
+    val blocksHost = popupBlocksHost(popup.style)
+    val cardDensity = LocalDensity.current
 
     Box(
         modifier = Modifier
@@ -174,11 +198,22 @@ fun PopupView(
             // survey. El velo del scrim también desaparece, si no se vería el fondo oscuro
             // varios cientos de ms antes que la tarjeta.
             .alpha(if (revealed) 1f else 0f)
-            .background(if (chrome) Color(0x66000000) else Color.Transparent)
+            .background(if (chrome && blocksHost) Color(0x66000000) else Color.Transparent)
             // El velo es modal: un toque fuera de la tarjeta no debe llegar a la app de debajo.
             // Sin esto pasaba de largo (el contenedor no consumía nada) y, con el popup abierto,
             // el usuario podía pulsar botones del host que ni siquiera veía bien.
-            .pointerInput(Unit) { consumeAllTouches() }
+            // Sin consumir nada: basta con que el velo tenga un pointerInput para que el toque se
+            // quede en el popup (en Android el ComposeView lo da por despachado y no sigue hacia
+            // las vistas del host; en iOS el popup es un modal a pantalla completa). Consumirlos
+            // rompía los botones nativos: el velo es el PADRE de la tarjeta y, si consume los MOVE
+            // de un dedo real (siempre hay alguno), `clickable` cancela el clic. X, Enviar y Atrás
+            // no respondían en móviles reales (Lemvigh-Müller, Galaxy S25); un `adb input tap`
+            // (sin MOVE) sí funcionaba, por eso las pruebas automáticas no lo veían.
+            // DD-334: con `blockPage = false` fuera del centro no hay velo ni se retienen los toques:
+            // sin ningún pointerInput fuera de la tarjeta, en Android el ComposeView no despacha
+            // el toque y sigue hacia las vistas del host (la tarjeta, una Surface, sí los retiene).
+            // En iOS lo resuelve el renderer con `onCardBounds`.
+            .then(if (blocksHost) Modifier.popupBackdropTouches() else Modifier)
             // El velo cubre toda la pantalla; la tarjeta se centra en lo que deja el teclado.
             .avoidKeyboard()
             // ...y en la zona segura: sin esto, en iOS un popup arriba con un survey alto se metía
@@ -197,6 +232,18 @@ fun PopupView(
                 Modifier
                     .fillMaxWidth()
                     .wrapContentHeight()
+            }.onGloballyPositioned { coords ->
+                val r = coords.boundsInRoot()
+                with(cardDensity) {
+                    onCardBounds(
+                        CardBounds(
+                            left = r.left.toDp().value.toDouble(),
+                            top = r.top.toDp().value.toDouble(),
+                            right = r.right.toDp().value.toDouble(),
+                            bottom = r.bottom.toDp().value.toDouble(),
+                        )
+                    )
+                }
             },
             shape = if (chrome) androidx.compose.foundation.shape.RoundedCornerShape(16.dp) else androidx.compose.ui.graphics.RectangleShape,
             color = if (chrome) bgColor else Color.Transparent,
@@ -215,6 +262,22 @@ fun PopupView(
                 // cabecera, logo, barra de progreso y footer. Por encima de esto el WebView hace
                 // su propio scroll vertical.
                 val maxSurveyHeight = maxPopupHeight * 0.72f
+                // Lo que mide todo menos el survey (cabecera, footer, logo, barra, mensaje, aviso
+                // de error y los huecos): el survey se queda con lo que sobra hasta su techo, para
+                // que la parte central no tenga que hacer scroll. Ver PopupReveal.fitSurveyCeilingDp.
+                val density = LocalDensity.current
+                var headerPx by remember { mutableStateOf(0) }
+                var footerPx by remember { mutableStateOf(0) }
+                var middleContentPx by remember { mutableStateOf(0) }
+                var surveyAreaPx by remember { mutableStateOf(0) }
+                val chromeDp = with(density) {
+                    (headerPx + footerPx + (middleContentPx - surveyAreaPx).coerceAtLeast(0)).toDp()
+                } + 16.dp // los dos huecos de 8 dp entre cabecera, centro y footer
+                val surveyCeilingDp = PopupReveal.fitSurveyCeilingDp(
+                    maxCeilingDp = maxSurveyHeight.value.toInt(),
+                    columnMaxDp = maxPopupHeight.value.toInt(),
+                    chromeDp = chromeDp.value.toInt(),
+                )
                 val scrollState = rememberScrollState()
                 Box(modifier = Modifier.fillMaxWidth()) {
                     // Wrap-content column with a hard max-height. The header (title + X) and the
@@ -231,7 +294,7 @@ fun PopupView(
                     ) {
                         // Header row
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().onSizeChanged { headerPx = it.height },
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -259,6 +322,12 @@ fun PopupView(
                             modifier = Modifier
                                 .weight(1f, fill = false)
                                 .verticalScroll(scrollState),
+                        ) {
+                        // Contenedor medido: su alto menos el del survey es lo que ocupa el resto
+                        // del centro. Ya no debería hacer falta el scroll de fuera (el survey se
+                        // ajusta); queda de red para un mensaje enorme o una pantalla diminuta.
+                        Column(
+                            modifier = Modifier.onSizeChanged { middleContentPx = it.height },
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
 
@@ -266,6 +335,17 @@ fun PopupView(
                         // Va ANTES de la barra de progreso: la marca abre la tarjeta y la barra
                         // queda pegada a la pregunta (paridad con el popup web, ui/logo.ts).
                         val finalImageUrl = imageUrlOverride ?: popup.style.imageUrl
+                        // Con el teclado abierto el logo se pliega: la tarjeta encoge y, si se
+                        // quedaba, el enunciado de las preguntas de texto salía de la vista. Vuelve
+                        // al cerrar el teclado.
+                        val keyboardOpen = isKeyboardOpen()
+                        AnimatedVisibility(
+                            visible = finalImageUrl != null && !keyboardOpen,
+                            enter = fadeIn(tween(PageTransition.HEIGHT_ANIMATION_MS)) +
+                                expandVertically(tween(PageTransition.HEIGHT_ANIMATION_MS)),
+                            exit = fadeOut(tween(PageTransition.HEIGHT_ANIMATION_MS)) +
+                                shrinkVertically(tween(PageTransition.HEIGHT_ANIMATION_MS)),
+                        ) {
                         if (finalImageUrl != null) {
                             Row(modifier = Modifier.fillMaxWidth()) {
                                 Box(
@@ -285,6 +365,7 @@ fun PopupView(
                                 }
                             }
                         }
+                        }
 
                         // Barra de progreso: "Question X of Y" + barra. El host manda si se
                         // pronunció en init; si no, la plataforma vía style.showProgressBar.
@@ -297,6 +378,7 @@ fun PopupView(
                             showUnit = progressShowUnit,
                             unit = progressUnit,
                             labels = labels,
+                            mode = progressMode,
                         )
                         // Al llegar a la pantalla final la barra se oculta: plegandola con la
                         // misma duracion que el alto del survey, en vez de quitarla de golpe (era
@@ -323,8 +405,8 @@ fun PopupView(
                                 LinearProgressIndicator(
                                     progress = { progressBar.fraction },
                                     modifier = Modifier.fillMaxWidth().height(4.dp),
-                                    color = progressBarColor,
-                                    trackColor = Color(0xFFE5E7EB),
+                                    color = if (chromeColors.isDark) darkProgressBarColor ?: progressBarColor else progressBarColor,
+                                    trackColor = chromeColors.progressTrack,
                                     strokeCap = StrokeCap.Round,
                                     gapSize = 0.dp,
                                     drawStopIndicator = {}
@@ -345,7 +427,7 @@ fun PopupView(
                         // pregunta dejaba un hueco enorme hasta el footer. Mientras no llega el
                         // dato se usa el suelo de siempre, y por encima del techo el WebView hace
                         // su propio scroll vertical (el horizontal lo corta el CSS).
-                        Row(modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.fillMaxWidth().onSizeChanged { surveyAreaPx = it.height }) {
                             val targetSurveyHeight = PopupReveal.resolveSurveyHeightDp(
                                 reportedDp = PageTransition.heightSource(
                                     reported = surveyContentHeightDp,
@@ -353,7 +435,7 @@ fun PopupView(
                                     loading = viewState == ViewState.Loading,
                                 ),
                                 floorDp = minSurveyHeight.value.toInt(),
-                                ceilingDp = maxSurveyHeight.value.toInt(),
+                                ceilingDp = surveyCeilingDp,
                             ).dp
                             // Antes de enseñarse el popup el alto se aplica sin animar, para que
                             // aparezca ya con su tamaño; despues, cada cambio de pagina se ajusta
@@ -377,6 +459,7 @@ fun PopupView(
                                     backgroundColor = bgColor,
                                     font = popup.style.font,
                                     surveySdkVersion = popup.surveySdkVersion,
+                                    colorMode = surveyMode,
                                     onEvent = { eventJson ->
                                         val name: String
                                         val payload: String?
@@ -441,10 +524,15 @@ fun PopupView(
                                                 }
                                             PopupReveal.LOADED_EVENT -> {
                                                 // Apply runtime style overrides if provided
-                                                val primaryHex = Regex("\"buttonPrimaryColor\"\\s*:\\s*\"(#[0-9A-Fa-f]{3,8})\"").find(payload ?: "")?.groupValues?.get(1)
-                                                val bgHex = Regex("\"boxBackgroundColor\"\\s*:\\s*\"(#[0-9A-Fa-f]{3,8})\"").find(payload ?: "")?.groupValues?.get(1)
-                                                parseHexColor(primaryHex)?.let { primaryColor = it }
-                                                parseHexColor(bgHex)?.let { bgColorOverride = it }
+                                                // El bloque `dark` del Style (DD-239) se lee aparte y se quita
+                                                // antes de buscar los colores claros: si no, la primera
+                                                // coincidencia podría ser la del modo oscuro.
+                                                val styleColors = StyleColors.from(payload)
+                                                styleColors.light("buttonPrimaryColor")?.let { stylePrimaryColor = parseHexColor(it) ?: stylePrimaryColor }
+                                                styleColors.light("boxBackgroundColor")?.let { bgColorOverride = parseHexColor(it) ?: bgColorOverride }
+                                                darkPrimaryColor = parseHexColor(styleColors.dark("buttonPrimaryColor"))
+                                                darkBgOverride = parseHexColor(styleColors.dark("boxBackgroundColor"))
+                                                darkProgressBarColor = parseHexColor(styleColors.dark("loadingBarColor"))
                                                 val startMessage = payloadValue("startMessage")
                                                 if (!didApplyLoadedOnce && !startMessage.isNullOrBlank()) {
                                                     viewState = ViewState.Start
@@ -472,13 +560,15 @@ fun PopupView(
                                                     else -> { /* center by default */ }
                                                 }
                                                 // Optional popup sizing overrides
-                                                payloadValue("popupMaxWidth")?.toFloatOrNull()?.let { w -> popupMaxWidth = w.dp }
+                                                payloadValue("popupMaxWidth")?.toFloatOrNull()?.let { w -> popupMaxWidth = resolveCardMaxWidth(popup.style.size, w.dp) }
                                                 payloadValue("popupMaxHeightFraction")?.toFloatOrNull()?.let { f -> popupMaxHeightFraction = f.coerceIn(0.5f, 0.98f) }
                                                 // Barra de progreso: el total solo se conoce con el form montado.
                                                 payloadBool("showProgressBar")?.let { platformShowProgressBar = it }
                                                 payloadBool("showProgressUnit")?.let { progressShowUnit = it }
                                                 if (payloadValue("progressUnit") == "percentage") progressUnit = ProgressUnit.Percentage
-                                                parseHexColor(Regex("\"loadingBarColor\"\\s*:\\s*\"(#[0-9A-Fa-f]{3,8})\"").find(payload ?: "")?.groupValues?.get(1))
+                                                // DD-210: qué cuenta la barra.
+                                                progressMode = ProgressMode.fromStyle(payloadValue("progressMode"))
+                                                parseHexColor(styleColors.light("loadingBarColor"))
                                                     ?.let { progressBarColor = it }
                                                 payloadNumber("total")?.let { progressTotal = it.toInt() }
                                                 payloadNumber("progress")?.let { progressValue = it }
@@ -605,6 +695,7 @@ fun PopupView(
                             }
                         }
 
+                        } // contenedor medido
                         }
 
                         // Footer buttons, driven by state. Mientras se envia una pagina se
@@ -616,7 +707,7 @@ fun PopupView(
                             label = "footerAlpha",
                         )
                         Row(
-                            modifier = Modifier.fillMaxWidth().alpha(footerAlpha),
+                            modifier = Modifier.fillMaxWidth().alpha(footerAlpha).onSizeChanged { footerPx = it.height },
                             horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             when (if (pageLoading) lastSettledState else viewState) {
@@ -632,14 +723,14 @@ fun PopupView(
                                             errorHint = null
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                                    ) { Text(actionLabel(popup.actions.start?.label, DefaultLabels.Slot.START), color = Color.White) }
+                                    ) { Text(actionLabel(popup.actions.start?.label, DefaultLabels.Slot.START), color = onPrimaryColor) }
                                 }
                                 ViewState.InProgressFirst -> {
                                     Spacer(modifier = Modifier.weight(1f))
                                     Button(
                                         onClick = { if (!pageLoading) surveyController?.send() },
                                         colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                                    ) { Text(actionLabel(popup.actions.accept?.label, DefaultLabels.Slot.ACCEPT), color = Color.White) }
+                                    ) { Text(actionLabel(popup.actions.accept?.label, DefaultLabels.Slot.ACCEPT), color = onPrimaryColor) }
                                 }
                                 ViewState.InProgressNext -> {
                                     OutlinedButton(
@@ -651,7 +742,7 @@ fun PopupView(
                                     Button(
                                         onClick = { if (!pageLoading) surveyController?.send() },
                                         colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                                    ) { Text(actionLabel(popup.actions.accept?.label, DefaultLabels.Slot.ACCEPT), color = Color.White) }
+                                    ) { Text(actionLabel(popup.actions.accept?.label, DefaultLabels.Slot.ACCEPT), color = onPrimaryColor) }
                                 }
                                 ViewState.Completed -> {
                                     Button(
@@ -662,7 +753,7 @@ fun PopupView(
                                             if (complete != null) onAction(complete) else onAction(Action.Complete(label = "" ))
                                         },
                                         colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                                    ) { Text(actionLabel(popup.actions.complete?.label, DefaultLabels.Slot.COMPLETE), color = Color.White) }
+                                    ) { Text(actionLabel(popup.actions.complete?.label, DefaultLabels.Slot.COMPLETE), color = onPrimaryColor) }
                                 }
                                 ViewState.Error -> {
                                     Spacer(modifier = Modifier.weight(1f))
@@ -671,7 +762,7 @@ fun PopupView(
                                         // mandase `actions.decline`; sin él el botón no hacía nada.
                                         onClick = requestClose,
                                         colors = ButtonDefaults.buttonColors(containerColor = primaryColor)
-                                    ) { Text(actionLabel(popup.actions.decline?.label, DefaultLabels.Slot.DECLINE), color = Color.White) }
+                                    ) { Text(actionLabel(popup.actions.decline?.label, DefaultLabels.Slot.DECLINE), color = onPrimaryColor) }
                                 }
                             }
                         }
@@ -694,14 +785,20 @@ fun PopupView(
 }
 
 /**
- * Consume todos los toques que llegan al velo sin hacer nada con ellos. Los hijos (la tarjeta,
- * sus botones y el WebView) los reciben antes, así que esto solo se queda con los que caen fuera.
+ * El velo modal como modificador, para que las pruebas de toque (`PopupFingerTapTest`) lo usen
+ * tal cual con botones de prueba dentro.
  */
-private suspend fun PointerInputScope.consumeAllTouches() {
+internal fun Modifier.popupBackdropTouches(): Modifier = pointerInput(Unit) { blockTouchesToHost() }
+
+/**
+ * El velo modal: recibe los toques (así no llegan al host) pero NO los consume. Un padre que
+ * consume los MOVE cancela el `clickable` de sus hijos (`waitForUpOrCancellation` mira el pase
+ * Final), y la tarjeta con la X y los botones es hija del velo.
+ */
+private suspend fun PointerInputScope.blockTouchesToHost() {
     awaitEachGesture {
         do {
             val event = awaitPointerEvent()
-            event.changes.forEach { it.consume() }
         } while (event.changes.any { it.pressed })
     }
 }
@@ -713,6 +810,8 @@ private fun mapPosition(position: Position): Alignment = when (position) {
     Position.BottomLeft -> Alignment.BottomStart
     Position.BottomRight -> Alignment.BottomEnd
     Position.Center -> Alignment.Center
+    Position.Top -> Alignment.TopCenter
+    Position.Bottom -> Alignment.BottomCenter
 }
 
 @Composable

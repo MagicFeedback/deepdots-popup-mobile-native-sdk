@@ -73,7 +73,9 @@
       "flows": [
         "rate-product",
         "help-click",
-        "duplicate-trigger"
+        "duplicate-trigger",
+        "rate-delay",
+        "rate-delay-cancel"
       ]
     },
     {
@@ -150,7 +152,9 @@
     {
       "name": "Survey SDK versions assigned in the Admin (DD-70)",
       "flows": [
-        "survey-sdk-2.2.38"
+        "survey-sdk-2.2.38",
+        "survey-sdk-2.2.39",
+        "survey-sdk-2.2.44"
       ]
     }
   ],

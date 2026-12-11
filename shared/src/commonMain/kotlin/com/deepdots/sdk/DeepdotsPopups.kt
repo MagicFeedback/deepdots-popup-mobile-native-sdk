@@ -3,6 +3,8 @@
 package com.deepdots.sdk
 
 import com.deepdots.sdk.util.SdkLock
+import com.deepdots.sdk.ui.parseBlockPage
+import com.deepdots.sdk.ui.parsePopupSize
 import com.deepdots.sdk.models.Action
 import com.deepdots.sdk.models.AutoTrack
 import com.deepdots.sdk.models.Actions
@@ -13,6 +15,7 @@ import com.deepdots.sdk.models.EventData
 import com.deepdots.sdk.models.FeedbackSession
 import com.deepdots.sdk.models.FeedbackSessionStatus
 import com.deepdots.sdk.models.InitOptions
+import com.deepdots.sdk.models.resolveAppKey
 import com.deepdots.sdk.models.LegacyCondition
 import com.deepdots.sdk.models.PopupDefinition
 import com.deepdots.sdk.models.PopupFont
@@ -23,6 +26,7 @@ import com.deepdots.sdk.models.SessionStartReason
 import com.deepdots.sdk.models.ShowOptions
 import com.deepdots.sdk.models.Style
 import com.deepdots.sdk.models.SurveyProgressState
+import com.deepdots.sdk.models.Appearance
 import com.deepdots.sdk.models.Theme
 import com.deepdots.sdk.tracking.TrackingManager
 import com.deepdots.sdk.storage.KeyValueStorage
@@ -59,6 +63,7 @@ import com.deepdots.sdk.platform.isPopupShowing
 import com.deepdots.sdk.renderer.PopupRenderer
 import com.deepdots.sdk.service.DefaultPopupsService
 import com.deepdots.sdk.service.PopupsService
+import com.deepdots.sdk.service.PopupsResponse
 import com.deepdots.sdk.util.currentTimeMillis
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -70,6 +75,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.SerialName
@@ -87,8 +93,11 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
 private const val ANALYTICS_MAX_BATCH_SIZE = 20
+/** DD-828: app key cuyo "Collect analytics" estaba apagado la última vez. */
+private const val COLLECT_ANALYTICS_OFF_KEY = "deepdots_collect_analytics_off"
 private const val ANALYTICS_FLUSH_INTERVAL_MS = 30_000L
 /** Techo del buffer de disparos recibidos mientras se cargan las definiciones (descarta los más viejos). */
 internal const val MAX_PENDING_TRIGGERS = 20
@@ -99,6 +108,13 @@ internal const val MAX_PENDING_TRIGGERS = 20
  * hasta el último intento.
  */
 internal val POPUPS_FETCH_RETRY_DELAYS_MS = listOf(2_000L, 5_000L)
+/**
+ * DD-561: cuánto espera el GET de popups al POST de contact de `init(contactAttributes)`. El
+ * servidor aplica las exclusiones por email, dominio y atributo (DD-333) desde el Contact, así que
+ * en la primera pantalla el GET tiene que ir después del POST. Paridad con Web
+ * `CONTACT_SYNC_TIMEOUT_MS`.
+ */
+internal const val CONTACT_SYNC_TIMEOUT_MS = 1_500L
 /**
  * Latido: con la app en foreground, el flush periódico manda el engagement acumulado al menos
  * cada ANALYTICS_HEARTBEAT_MS. Sin él, una app abierta en una sola pantalla no enviaba nada
@@ -190,6 +206,9 @@ class DeepdotsPopups {
         val position: String? = null,
         @SerialName("imageUrl") val imageUrl: String? = null,
         val font: ServerFontDto? = null,
+        val size: String? = null,
+        /** DD-334. `JsonElement`: un valor raro no debe tirar el resto del estilo. */
+        val blockPage: JsonElement? = null,
     )
 
     /** Disparo del host recibido antes de que lleguen las definiciones de popups. */
@@ -217,6 +236,11 @@ class DeepdotsPopups {
     var environment: Environment = Environment.Production
         private set
     private var pendingAutoLaunch = false
+    /** El auto-launch ya corrió: al recargar las definiciones (setUserId) se rearma. */
+    private var autoLaunchStarted = false
+    /** Carga de popups en vuelo y su generación (bajo [pendingTriggersLock]); ver [refreshPopups]. */
+    private var popupsFetchJob: Job? = null
+    private var popupsGeneration = 0
     private val eventBus = EventBus()
     private val popupDefinitions = linkedMapOf<String, PopupDefinition>()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -262,6 +286,8 @@ class DeepdotsPopups {
     private val queueLock = SdkLock()
     private val scrollTriggeredPopupIds = mutableSetOf<String>()
     private val deferredExitJobs = mutableMapOf<String, Job>()
+    /** Popups esperando su `delaySeconds` (uno por popup), bajo `queueLock`. Solo en memoria. */
+    private val delayedPopupJobs = mutableMapOf<String, Job>()
     private var popupsService: PopupsService = DefaultPopupsService()
     /**
      * `true` mientras el `GET /sdk/{publicKey}/popups` de `init()` está en vuelo. En esa ventana
@@ -303,6 +329,19 @@ class DeepdotsPopups {
     private var geoEnabled = true
     /** Solo se consulta a terceros si el país/ciudad se va a enviar (analytics configurado). */
     private var geoWanted = false
+    /**
+     * DD-828: interruptor "Collect analytics" de la app (paridad con Web).
+     *  - ON: se envía como siempre (también sin publicKey o con una API sin la cabecera).
+     *  - UNKNOWN: el GET de popups aún no respondió; se registra y se envía con normalidad.
+     *  - CACHED_OFF: estaba apagado la última vez; se registra pero no se envía hasta que el
+     *    GET confirme (true → sale lo acumulado; false → se tira).
+     *  - OFF: confirmado apagado: no se registra ni se envía nada. Popups, respuestas y
+     *    contacts siguen igual.
+     */
+    private var collectAnalytics = CollectAnalytics.UNKNOWN
+    private enum class CollectAnalytics { UNKNOWN, ON, CACHED_OFF, OFF }
+    private val analyticsHeld: Boolean
+        get() = collectAnalytics == CollectAnalytics.OFF || collectAnalytics == CollectAnalytics.CACHED_OFF
     /** Evita más de un lookup por instancia (el consentimiento puede ir y venir). */
     private var geoLookupStarted = false
     /** Crash & error reporting (#14–17). Null hasta init(). */
@@ -320,6 +359,9 @@ class DeepdotsPopups {
     private val dayInMs = 24L * 60L * 60L * 1000L
 
     fun init(options: InitOptions) {
+        // DD-592: la clave de la app rellena popupOptions.publicKey y analytics si faltan.
+        @Suppress("NAME_SHADOWING")
+        val options = resolveAppKey(options)
         if (initialized) {
             log("SDK already initialized")
             return
@@ -340,6 +382,7 @@ class DeepdotsPopups {
         SdkRuntime.renderChrome = options.renderChrome ?: true
         SdkRuntime.debug = options.debug == true
         SdkRuntime.showProgressBar = options.showProgressBar
+        SdkRuntime.appearance = options.appearance
         SdkRuntime.userId = when (val userIdMeta = options.metadata?.get("userId")) {
             is String -> userIdMeta
             is Number -> userIdMeta.toString()
@@ -349,6 +392,12 @@ class DeepdotsPopups {
         // Storage interno: host > persistente por defecto (SharedPreferences/NSUserDefaults).
         val storage = options.storage ?: createDefaultStorage()
         resolvedStorage = storage
+        val appKey = options.popupOptions.publicKey
+        collectAnalytics = when {
+            appKey.isNullOrBlank() -> CollectAnalytics.ON
+            runCatching { storage.getString(COLLECT_ANALYTICS_OFF_KEY) }.getOrNull() == appKey -> CollectAnalytics.CACHED_OFF
+            else -> CollectAnalytics.UNKNOWN
+        }
         // user_id lo gestiona el SDK (persistente); el session_id lo provee el backend
         // (respuesta de POST /sdk/popups) y se cachea — el SDK no genera ni expira sesiones.
         clientUserId = SdkRuntime.userId
@@ -360,8 +409,10 @@ class DeepdotsPopups {
         // Contact: info interna del usuario que solo conoce el host (segmentación/targeting).
         // Solo trackeamos usuarios IDENTIFICADOS → se crea únicamente si hay userId del init.
         contact = buildContactManager(clientUserId, options.popupOptions.publicKey, storage)
-        options.contactAttributes?.let { attrs ->
-            // Envío fire-and-forget (solo si cambiaron).
+        // Solo se envían si cambiaron. El GET de popups espera a este envío (DD-561, como mucho
+        // CONTACT_SYNC_TIMEOUT_MS) para que las exclusiones por email, dominio o atributo apliquen
+        // ya en la primera pantalla.
+        val contactSync: Job? = options.contactAttributes?.let { attrs ->
             scope.launch { runCatching { contact?.setAttributes(attrs) } }
         }
 
@@ -401,7 +452,7 @@ class DeepdotsPopups {
         analytics = AnalyticsManager(
             sink = instrumentedSink,
             publicKey = analyticsKeys?.publicKey ?: options.popupOptions.publicKey,
-            platform = if (getPlatform().name.startsWith("iOS", ignoreCase = true)) "ios" else "android",
+            platform = SdkIdentity.platformName(),
             language = language,
             device = device,
             maxBatchSize = ANALYTICS_MAX_BATCH_SIZE,
@@ -445,11 +496,20 @@ class DeepdotsPopups {
         // En KMP la navegación entra por setPath() (manual); ahí se alimenta el observador.
         // Mismo reloj que el engagement: el `screen_seconds` del latido y el `duration_seconds`
         // del page_view se miden igual.
-        navObserver = NavigationObserver(now = { nowMs() }).also { obs ->
+        // The page_view is written when the screen is left, but belongs to the mini-service
+        // active when it was entered: the host may enter or leave one just before `setPath()`
+        // (Expo Router runs the screen's effects first), DD-674.
+        navObserver = NavigationObserver(
+            now = { nowMs() },
+            miniService = { analytics?.getMiniService() },
+        ).also { obs ->
             obs.onVisit { v ->
-                track(
+                if (tracking?.isTrackingEnabled() != true) return@onVisit
+                if (collectAnalytics == CollectAnalytics.OFF) return@onVisit
+                analytics?.track(
                     "deepdots_page_view",
                     mapOf("screen" to v.screen, "path" to v.path, "duration_seconds" to v.durationSeconds),
+                    v.miniService,
                 )
             }
         }
@@ -468,9 +528,34 @@ class DeepdotsPopups {
             log("Missing publicKey; cannot fetch popups from API")
             return
         }
-        pendingTriggersLock.withLock { awaitingPopups = true }
-        scope.launch {
-            val responseText = fetchPopupsWithRetry(publicKey) ?: run {
+        if (options.autoLaunch == true) pendingAutoLaunch = true
+        refreshPopups(publicKey, contactSync)
+    }
+
+    /**
+     * Baja las definiciones (`GET /sdk/{publicKey}/popups` con el userId de AHORA) y las carga.
+     * Lo llaman `init()` y `setUserId()` (DD-714): el GET es el que crea en el backend las
+     * sesiones NONE del contact, y sin ellas los SHOWED / PARTIAL / COMPLETED del usuario nuevo
+     * acababan en 406 "Popup session not found". Mientras está en vuelo los disparos se guardan
+     * y se reproducen con las definiciones nuevas. Una respuesta de una carga anterior (otra
+     * generación) se descarta: no pisa las del usuario actual.
+     */
+    private fun refreshPopups(publicKey: String, contactSync: Job? = null) {
+        val generation = pendingTriggersLock.withLock {
+            awaitingPopups = true
+            ++popupsGeneration
+        }
+        popupsFetchJob?.cancel()
+        popupsFetchJob = scope.launch {
+            if (contactSync != null) awaitContactSync(contactSync)
+            val response = fetchPopupsWithRetry(publicKey)
+            if (response != null) applyCollectAnalytics(publicKey, response.collectAnalytics)
+            val responseText = response?.body
+            if (pendingTriggersLock.withLock { generation != popupsGeneration }) {
+                log("Stale popups response ignored")
+                return@launch
+            }
+            if (responseText == null) {
                 dropPendingTriggers()
                 return@launch
             }
@@ -478,7 +563,9 @@ class DeepdotsPopups {
                 log("API response (truncated)", responseText.take(512))
                 val remoteDefinitions = parseServerPopups(responseText)
                 loadPopupDefinitions(remoteDefinitions)
-                if (options.autoLaunch == true || pendingAutoLaunch) {
+                // Auto-launch pedido antes de la carga, o ya en marcha con las definiciones
+                // anteriores: se rearma con las nuevas (cancela los timers viejos).
+                if (pendingAutoLaunch || autoLaunchStarted) {
                     startAutoLaunch()
                     pendingAutoLaunch = false
                 }
@@ -489,12 +576,24 @@ class DeepdotsPopups {
         }
     }
 
+    /**
+     * DD-561: el POST de contact de `init()` va antes del GET de popups, como mucho
+     * [CONTACT_SYNC_TIMEOUT_MS]. Sin atributos nuevos el job termina enseguida (no hay POST).
+     * Un POST lento o fallido nunca bloquea los popups.
+     */
+    private suspend fun awaitContactSync(job: Job) {
+        val timeoutMs = debugContactSyncTimeoutMs ?: CONTACT_SYNC_TIMEOUT_MS
+        if (withTimeoutOrNull(timeoutMs) { job.join() } == null) {
+            log("contact · POST still pending, fetching popups anyway")
+        }
+    }
+
     /** GET de popups con reintentos ([POPUPS_FETCH_RETRY_DELAYS_MS]); null si fallan todos. */
-    private suspend fun fetchPopupsWithRetry(publicKey: String): String? {
+    private suspend fun fetchPopupsWithRetry(publicKey: String): PopupsResponse? {
         val delays = debugPopupsFetchRetryDelaysMs ?: POPUPS_FETCH_RETRY_DELAYS_MS
         for (attempt in 0..delays.size) {
             try {
-                return popupsService.fetchPopups(publicKey, buildFilterParam())
+                return popupsService.fetchPopupsResponse(publicKey, buildFilterParam(), isAnonymousUser())
             } catch (c: CancellationException) {
                 throw c
             } catch (t: Throwable) {
@@ -503,6 +602,39 @@ class DeepdotsPopups {
             }
         }
         return null
+    }
+
+    /**
+     * DD-828: aplica el interruptor "Collect analytics" del GET de popups. `false` apaga
+     * analytics (se tira lo acumulado, no sale nada más) y se recuerda para el arranque
+     * siguiente; `true` o sin cabecera lo enciende y, si estaba retenido, envía lo acumulado.
+     * Se reevalúa en cada GET: volver a encenderlo en el Admin funciona en la carga siguiente.
+     */
+    private fun applyCollectAnalytics(publicKey: String, collect: Boolean?) {
+        val off = collect == false
+        resolvedStorage?.let { storage ->
+            runCatching {
+                if (off) storage.putString(COLLECT_ANALYTICS_OFF_KEY, publicKey)
+                else if (storage.getString(COLLECT_ANALYTICS_OFF_KEY) == publicKey) storage.remove(COLLECT_ANALYTICS_OFF_KEY)
+            }
+        }
+        if (off) {
+            if (collectAnalytics != CollectAnalytics.OFF) log("analytics · off for this app (Collect analytics): nothing is sent")
+            collectAnalytics = CollectAnalytics.OFF
+            analytics?.clear()
+            return
+        }
+        val previous = collectAnalytics
+        collectAnalytics = CollectAnalytics.ON
+        if (previous == CollectAnalytics.OFF || previous == CollectAnalytics.CACHED_OFF) {
+            log("analytics · on again for this app")
+            // Apagado confirmado en esta instancia: el session_start no se registró.
+            if (previous == CollectAnalytics.OFF && sessionOpen) {
+                track("deepdots_session_start", mapOf("reason" to SessionStartReason.TRACKING_ENABLED.wire))
+            }
+            resolveGeo()
+            flushAnalytics()
+        }
     }
 
     /** User id actual (generado por el SDK o provisto por el cliente). Null si tracking off. */
@@ -528,6 +660,19 @@ class DeepdotsPopups {
             log("analytics · onFeedbackSession threw", t.message)
         }
     }
+
+    /**
+     * Light or dark popup and survey from the app, at any time (for apps with their own dark mode
+     * toggle). [Appearance.System] follows the device; `null` goes back to the survey Style
+     * colours. An open popup's frame recolours right away; the survey takes the mode when the
+     * next popup opens. Paridad con Web `setAppearance()`.
+     */
+    fun setAppearance(appearance: Appearance?) {
+        SdkRuntime.appearance = appearance
+    }
+
+    /** The app's current [Appearance] (`null` = the survey Style colours decide). */
+    fun getAppearance(): Appearance? = SdkRuntime.appearance
 
     /**
      * Activa/desactiva el tracking (identidad + sesión). Kill-switch del contrato §7bis.
@@ -560,6 +705,7 @@ class DeepdotsPopups {
         }
         if (!geoWanted || geoLookupStarted) return
         if (tracking?.isTrackingEnabled() != true) return
+        if (analyticsHeld) return // DD-828: sin analytics no se consulta a terceros
         geoLookupStarted = true
         debugGeoLookupCount++
         val lookup = debugGeoLookup ?: { collectGeoInfo() }
@@ -579,12 +725,18 @@ class DeepdotsPopups {
     /** Registra un evento de analítica (modelo GA: nombre + params). No-op si tracking off. */
     fun track(name: String, params: Map<String, Any?>? = null) {
         if (tracking?.isTrackingEnabled() != true) return
+        if (collectAnalytics == CollectAnalytics.OFF) return
         analytics?.track(name, params)
+    }
+
+    private fun trackSurveyEvent(name: String, popup: PopupDefinition) {
+        track(name, mapOf("survey_id" to popup.surveyId, "popup_id" to popup.id))
     }
 
     /** User attributes para breakdowns (registration_status, pass_type, sector, pass_status…). */
     fun setUserAttributes(attributes: Map<String, Any?>) {
         if (tracking?.isTrackingEnabled() != true) return
+        if (collectAnalytics == CollectAnalytics.OFF) return
         analytics?.setUserAttributes(attributes)
     }
 
@@ -622,6 +774,7 @@ class DeepdotsPopups {
      */
     fun setMetric(key: String, value: Any?) {
         if (tracking?.isTrackingEnabled() != true) return
+        if (collectAnalytics == CollectAnalytics.OFF) return
         analytics?.setMetric(key, value)
         log("analytics · setMetric:", "$key=$value")
     }
@@ -743,6 +896,7 @@ class DeepdotsPopups {
     }
 
     private fun goBackground() {
+        cancelDelayedPopups("app to background")
         closeSession(SessionEndReason.BACKGROUND)
         engagement?.pause()
     }
@@ -862,6 +1016,10 @@ class DeepdotsPopups {
 
         log("tracking · user_change · user_id:", tm.getUserId() ?: "null")
         openSession(SessionStartReason.USER_CHANGE)
+        // DD-714: las sesiones de popup del backend son por contact. Sin este GET con el id
+        // nuevo, los eventos del popup del usuario recién identificado daban 406 y no se
+        // guardaba ninguna impresión (ni arrancaba el cooldown del servidor).
+        initOptions?.popupOptions?.publicKey?.takeIf { it.isNotBlank() }?.let { refreshPopups(it) }
     }
 
     /**
@@ -972,6 +1130,8 @@ class DeepdotsPopups {
      */
     fun flushAnalytics(meta: AnalyticsFlushMeta = AnalyticsFlushMeta()) {
         if (tracking?.isTrackingEnabled() != true) return
+        // DD-828: apagado (o apagado la última vez, hasta que el GET confirme): no sale nada.
+        if (analyticsHeld) return
         analytics?.flush(analyticsIdentity(), meta)
     }
 
@@ -1078,7 +1238,8 @@ class DeepdotsPopups {
             log("No eligible event popup", normalized)
             return
         }
-        enqueuePopup(matched.id)
+        val trigger = matched.triggers.firstOrNull { it is Trigger.Event && it.name.trim() == normalized }
+        enqueueAfterDelay(matched, trigger?.delaySeconds ?: 0.0)
     }
 
     fun triggerClick(targetId: String) {
@@ -1103,7 +1264,8 @@ class DeepdotsPopups {
             log("No eligible click popup", normalized)
             return
         }
-        enqueuePopup(matched.id)
+        val trigger = matched.triggers.firstOrNull { it is Trigger.Click && it.targetId.trim() == normalized }
+        enqueueAfterDelay(matched, trigger?.delaySeconds ?: 0.0)
     }
 
     /**
@@ -1147,6 +1309,8 @@ class DeepdotsPopups {
         if (normalizedPath == currentPath) return
 
         val previousPath = currentPath
+        // Un popup esperando su retraso pertenece a la pantalla en la que saltó el trigger.
+        cancelDelayedPopups("route changed")
         if (!previousPath.isNullOrBlank()) {
             queueExitPopups(previousPath)
         }
@@ -1186,7 +1350,7 @@ class DeepdotsPopups {
                     if (scrollTriggeredPopupIds.contains(popup.id)) return@forEach
                     if (pct >= trigger.percentage && shouldShow(popup)) {
                         scrollTriggeredPopupIds += popup.id
-                        enqueuePopup(popup.id)
+                        enqueueAfterDelay(popup, trigger.delaySeconds)
                     }
                 }
             }
@@ -1225,6 +1389,9 @@ class DeepdotsPopups {
     internal var debugGeoLookupCount = 0
         private set
 
+    /** Solo test: techo de la espera del GET de popups al POST de contact (por defecto [CONTACT_SYNC_TIMEOUT_MS]). */
+    internal var debugContactSyncTimeoutMs: Long? = null
+
     /** Solo test: esperas entre reintentos del GET de popups (por defecto [POPUPS_FETCH_RETRY_DELAYS_MS]). */
     internal var debugPopupsFetchRetryDelaysMs: List<Long>? = null
 
@@ -1246,6 +1413,8 @@ class DeepdotsPopups {
     }
 
     internal fun debugQueuedPopupIds(): List<String> = queueLock.withLock { popupQueue.toList() }
+
+    internal fun debugDelayedPopupIds(): List<String> = queueLock.withLock { delayedPopupJobs.keys.toList() }
 
     /** Solo test: disparos guardados a la espera de que lleguen las definiciones. */
     internal fun debugPendingTriggerCount(): Int = pendingTriggersLock.withLock { pendingTriggers.size }
@@ -1277,6 +1446,7 @@ class DeepdotsPopups {
     internal fun debugServerStyleDescriptor(): SerialDescriptor = ServerStyleDto.serializer().descriptor
 
     private fun startAutoLaunch() {
+        autoLaunchStarted = true
         triggerJobs.forEach { it.cancel() }
         triggerJobs.clear()
 
@@ -1298,7 +1468,7 @@ class DeepdotsPopups {
         val job = scope.launch {
             delay(delayMs)
             if (shouldShow(popup)) {
-                enqueuePopup(popup.id)
+                enqueueAfterDelay(popup, trigger.delaySeconds)
             }
         }
         triggerJobs += job
@@ -1415,13 +1585,70 @@ class DeepdotsPopups {
 
         return rawTriggers.mapNotNull { trigger ->
             when (trigger) {
-                is Trigger.TimeOnPage -> Trigger.TimeOnPage(seconds = trigger.seconds.coerceAtLeast(0.0))
-                is Trigger.Scroll -> Trigger.Scroll(percentage = trigger.percentage.coerceIn(0, 100))
-                is Trigger.Exit -> Trigger.Exit(delaySeconds = trigger.delaySeconds.coerceAtLeast(0.0))
-                is Trigger.Event -> trigger.name.trim().takeIf { it.isNotEmpty() }?.let(Trigger::Event)
-                is Trigger.Click -> trigger.targetId.trim().takeIf { it.isNotEmpty() }?.let(Trigger::Click)
+                is Trigger.TimeOnPage -> Trigger.TimeOnPage(trigger.seconds.coerceAtLeast(0.0), safeDelay(trigger.delaySeconds))
+                is Trigger.Scroll -> Trigger.Scroll(trigger.percentage.coerceIn(0, 100), safeDelay(trigger.delaySeconds))
+                is Trigger.Exit -> Trigger.Exit(delaySeconds = safeDelay(trigger.delaySeconds))
+                is Trigger.Event -> trigger.name.trim().takeIf { it.isNotEmpty() }?.let { Trigger.Event(it, safeDelay(trigger.delaySeconds)) }
+                is Trigger.Click -> trigger.targetId.trim().takeIf { it.isNotEmpty() }?.let { Trigger.Click(it, safeDelay(trigger.delaySeconds)) }
             }
         }
+    }
+
+    /**
+     * Encola `popup` ya, o tras el "Delay (seconds)" del Admin (paridad con Web `showAfterDelay`).
+     * Mientras espera: el mismo popup no se programa dos veces (manda el primer vencimiento), y
+     * cambiar de ruta (`setPath`) o pasar a background lo cancela. Al vencer se vuelve a evaluar
+     * todo (segmentos, idioma, cooldowns); si el popup se mostró entretanto, se descarta; y si hay
+     * otro abierto, `showDefinition` lo salta sin efectos, igual que hoy.
+     */
+    private fun enqueueAfterDelay(popup: PopupDefinition, delaySeconds: Double) {
+        val delayMs = (safeDelay(delaySeconds) * 1000.0).roundToLong()
+        if (delayMs <= 0L) {
+            enqueuePopup(popup.id)
+            return
+        }
+        val firedAt = currentTimeMillis()
+        val path = currentPath
+        val scheduled = queueLock.withLock {
+            if (delayedPopupJobs[popup.id]?.isActive == true) {
+                false
+            } else {
+                delayedPopupJobs[popup.id] = scope.launch {
+                    delay(delayMs)
+                    val stillPending = queueLock.withLock { delayedPopupJobs.remove(popup.id) != null }
+                    if (stillPending) showDelayedPopup(popup.id, firedAt, path)
+                }
+                true
+            }
+        }
+        log(if (scheduled) "Popup delayed ${delayMs}ms" else "Popup already waiting for its delay", popup.id)
+    }
+
+    private fun showDelayedPopup(popupId: String, firedAt: Long, path: String?) {
+        val popup = popupDefinitions[popupId] ?: return
+        if (currentPath != path) {
+            log("Delayed popup dropped: route changed", popupId)
+            return
+        }
+        if (!shouldShow(popup)) {
+            log("Delayed popup dropped by conditions at due time", popupId)
+            return
+        }
+        if ((getLastShown(popupId) ?: 0L) >= firedAt) {
+            log("Delayed popup dropped: already shown while waiting", popupId)
+            return
+        }
+        enqueuePopup(popupId)
+    }
+
+    private fun cancelDelayedPopups(reason: String) {
+        val cancelled = queueLock.withLock {
+            val ids = delayedPopupJobs.keys.toList()
+            delayedPopupJobs.values.forEach { it.cancel() }
+            delayedPopupJobs.clear()
+            ids
+        }
+        cancelled.forEach { log("Delayed popup cancelled ($reason)", it) }
     }
 
     private fun enqueuePopup(popupId: String) {
@@ -1482,6 +1709,10 @@ class DeepdotsPopups {
             }
             surveyToPopupId[popup.surveyId] = popup.id
             setLastShown(popup.id, currentTimeMillis())
+
+            // A analítica para la participación (contestados / mostrados), DD-633: el SHOWED de
+            // la API de popups no llega a App Analytics. Espejo del SDK Web.
+            trackSurveyEvent("deepdots_survey_shown", popup)
 
             scope.launch {
                 eventBus.emit(
@@ -1613,6 +1844,7 @@ class DeepdotsPopups {
 
         markSurveyAnswered(popup.surveyId)
         setLastShown(popup.id, currentTimeMillis())
+        trackSurveyEvent("deepdots_survey_completed", popup)
 
         scope.launch {
             eventBus.emit(
@@ -1964,6 +2196,16 @@ class DeepdotsPopups {
         resolvedStorage?.putLong(lastShownStoragePrefix + popupId, timestamp)
     }
 
+    /**
+     * DD-1060: el userId del GET es el anónimo del SDK (el host no pasó ninguno). Espejo del
+     * `anonymous` de `fetchPopupsFromServer` en Web.
+     */
+    private fun isAnonymousUser(): Boolean {
+        val tm = tracking ?: return false
+        val userId = SdkRuntime.userId
+        return !userId.isNullOrBlank() && tm.isAnonymous() && userId == tm.getUserId()
+    }
+
     private fun buildFilterParam(): String? {
         val userId = SdkRuntime.userId
         return if (!userId.isNullOrBlank()) {
@@ -2037,15 +2279,22 @@ class DeepdotsPopups {
     private fun mapTrigger(element: JsonElement): Trigger? {
         val obj = element as? JsonObject ?: return null
         val type = obj["type"]?.jsonPrimitive?.content?.trim()?.lowercase() ?: return null
+        // "Delay (seconds)" del Admin. Opcional: ausente o inválido = 0, nunca invalida el popup.
+        val delay = safeDelay(parseDouble(obj["delaySeconds"]))
         return when (type) {
-            "time_on_page" -> parseDouble(obj["value"])?.let { Trigger.TimeOnPage(it.coerceAtLeast(0.0)) }
-            "scroll" -> parseDouble(obj["value"])?.let { Trigger.Scroll(it.roundToInt().coerceIn(0, 100)) }
-            "exit" -> Trigger.Exit(parseDouble(obj["value"])?.coerceAtLeast(0.0) ?: 0.0)
-            "event" -> parseString(obj["value"])?.trim()?.takeIf { it.isNotEmpty() }?.let(Trigger::Event)
-            "click" -> parseString(obj["value"])?.trim()?.takeIf { it.isNotEmpty() }?.let(Trigger::Click)
+            "time_on_page" -> parseDouble(obj["value"])?.let { Trigger.TimeOnPage(it.coerceAtLeast(0.0), delay) }
+            "scroll" -> parseDouble(obj["value"])?.let { Trigger.Scroll(it.roundToInt().coerceIn(0, 100), delay) }
+            // El Admin guarda el retraso del exit en `delaySeconds` (y `value` = 0); los popups de
+            // antes de ese campo lo llevaban en `value`.
+            "exit" -> Trigger.Exit(if (delay > 0.0) delay else safeDelay(parseDouble(obj["value"])))
+            "event" -> parseString(obj["value"])?.trim()?.takeIf { it.isNotEmpty() }?.let { Trigger.Event(it, delay) }
+            "click" -> parseString(obj["value"])?.trim()?.takeIf { it.isNotEmpty() }?.let { Trigger.Click(it, delay) }
             else -> null
         }
     }
+
+    private fun safeDelay(seconds: Double?): Double =
+        seconds?.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
 
     private fun parseCooldown(element: JsonElement?): List<CooldownCondition> {
         val array = element as? JsonArray ?: return emptyList()
@@ -2135,12 +2384,21 @@ class DeepdotsPopups {
             "top-right" -> Position.TopRight
             "bottom-left" -> Position.BottomLeft
             "bottom-right" -> Position.BottomRight
+            "top" -> Position.Top
+            "bottom" -> Position.Bottom
             else -> Position.Center
         }
         val font = style?.font?.family?.takeIf { it.isNotBlank() }?.let { family ->
             PopupFont(family = family, url = style.font.url)
         }
-        return Style(theme = theme, position = position, imageUrl = style?.imageUrl, font = font)
+        return Style(
+            theme = theme,
+            position = position,
+            imageUrl = style?.imageUrl,
+            font = font,
+            size = parsePopupSize(style?.size),
+            blockPage = parseBlockPage(style?.blockPage),
+        )
     }
 
     private fun parseEventPayload(payload: String?): Map<String, Any?> {

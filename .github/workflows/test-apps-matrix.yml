@@ -168,8 +168,9 @@ jobs:
             "outcome": "${{ steps.suite.outcome }}", "run": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
           }, open(f"{out}/row.json", "w"), indent=2)
           PY
-      - uses: actions/upload-artifact@v4
+      - name: Upload results
         if: always()
+        uses: ./.github/actions/upload-artifact-retry
         with:
           name: matrix-android-${{ matrix.api }}-${{ matrix.device }}-${{ matrix.build }}
           path: out/
@@ -179,7 +180,9 @@ jobs:
     name: iOS ${{ matrix.ios }} · ${{ matrix.device }} · ${{ matrix.config }}
     if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-matrix')
     runs-on: macos-15
-    timeout-minutes: 90
+    # 90 + room for run-maestro.sh's simulator reboots when Maestro's driver does not start
+    # (up to 6 per run, ~4.5 min each; iOS 16.4 took 69 min with four of them).
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -206,6 +209,11 @@ jobs:
         run: |
           xcrun simctl runtime list || true
           sudo xcodebuild -downloadPlatform iOS -buildVersion "${{ matrix.ios }}"
+          # A freshly installed runtime builds its dyld shared cache in the background after the first
+          # boot. Until it is done, Maestro's driver does not start in time (release validation 0.7.12,
+          # iOS 16.4: driver timeouts for ~45 min after the download, reboots did not help). Build it
+          # now, before the simulator boots.
+          time sudo xcrun simctl runtime dyld_shared_cache update --all
       - name: Install tools
         run: brew install xcodegen
       - *maestro
@@ -258,8 +266,9 @@ jobs:
             "outcome": "${{ steps.suite.outcome }}", "run": "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}",
           }, open(f"{sys.argv[1]}/row.json", "w"), indent=2)
           PY
-      - uses: actions/upload-artifact@v4
+      - name: Upload results
         if: always()
+        uses: ./.github/actions/upload-artifact-retry
         with:
           name: matrix-ios-${{ matrix.ios }}-${{ matrix.config }}-${{ strategy.job-index }}
           path: out/
@@ -311,8 +320,9 @@ jobs:
           script: |
             adb install -r test-apps/android/app/build/outputs/apk/debug/app-debug.apk
             RECORD=1 .github/test-apps-matrix/negative-control.sh "$V" ${{ matrix.expect }} out/control-$V
-      - uses: actions/upload-artifact@v4
+      - name: Upload results
         if: always()
+        uses: ./.github/actions/upload-artifact-retry
         with:
           name: matrix-control-${{ matrix.sdk }}
           path: out/
@@ -357,8 +367,9 @@ jobs:
           fi
           echo "::error::[lab] R8 control: SDK $V should fail with the missing slf4j class (exit $code)"; exit 1
         shell: bash {0}
-      - uses: actions/upload-artifact@v4
+      - name: Upload results
         if: always()
+        uses: ./.github/actions/upload-artifact-retry
         with:
           name: r8-control-${{ matrix.sdk }}
           path: out/
@@ -384,7 +395,8 @@ jobs:
         run: |
           python3 .github/test-apps-matrix/summarize.py rows test-apps/maestro --json results.json > matrix.md
           { echo "## SDK $SDK · control $CONTROL_SDK"; echo; cat matrix.md; } >> "$GITHUB_STEP_SUMMARY"
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifact-retry
+        continue-on-error: true
         with:
           name: results-matrix
           path: |
@@ -398,10 +410,31 @@ jobs:
           cache: npm
           cache-dependency-path: scripts/release/package-lock.json
       - run: npm ci --prefix scripts/release
+      # A platform whose red jobs failed only on "Upload results" ran its suite: the report says so
+      # (re-run only those jobs) instead of "cancelled or timed out".
+      - name: Jobs that failed only on the upload
+        id: upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ANDROID: ${{ needs.android.result }}
+          IOS: ${{ needs.ios.result }}
+        run: |
+          set -uo pipefail
+          jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs" --jq '.jobs[]' 2>/dev/null) || jobs=""
+          only_upload() { # $1: job name prefix ("Android " / "iOS ")
+            [ -n "$jobs" ] && jq -se --arg p "$1" '
+              [.[] | select((.name | split(" / ") | last | startswith($p)) and .conclusion == "failure")] as $red
+              | ($red | length) > 0 and all($red[]; [.steps[] | select(.conclusion == "failure") | .name] == ["Upload results"])
+            ' <<<"$jobs" >/dev/null
+          }
+          a=$ANDROID; i=$IOS
+          [ "$a" = failure ] && only_upload "Android " && a=upload_failed
+          [ "$i" = failure ] && only_upload "iOS " && i=upload_failed
+          echo "android=$a" >> "$GITHUB_OUTPUT"; echo "ios=$i" >> "$GITHUB_OUTPUT"
       - name: Validation report
         id: report
         env:
-          JOBS: android=${{ needs.android.result }},ios=${{ needs.ios.result }},negative-control=${{ needs.negative-control.result }},r8-control=${{ needs.r8-control.result }}
+          JOBS: android=${{ steps.upload.outputs.android || needs.android.result }},ios=${{ steps.upload.outputs.ios || needs.ios.result }},negative-control=${{ needs.negative-control.result }},r8-control=${{ needs.r8-control.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }}
         run: |
           set -euo pipefail
@@ -416,7 +449,8 @@ jobs:
           STATUS=$(jq -r .status "$OUT/summary.json")
           echo "## Validation report $SDK: $STATUS" >> "$GITHUB_STEP_SUMMARY"
           echo "pdf=$PDF" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+      - uses: ./.github/actions/upload-artifact-retry
+        continue-on-error: true
         with:
           name: validation-report-${{ env.SDK }}
           path: validation/

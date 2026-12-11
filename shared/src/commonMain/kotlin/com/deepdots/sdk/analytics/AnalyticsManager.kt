@@ -181,6 +181,11 @@ class AnalyticsManager(
         for (name in activeMiniServices.keys.toList().asReversed()) exitMiniService(name)
     }
 
+    /** DD-828: vacía el buffer sin enviar nada (la app no recoge analytics). */
+    fun clear() {
+        lock.withLock { events.clear() }
+    }
+
     /**
      * Olvida lo que pertenecía al usuario anterior (user attributes + métricas) al cambiar de
      * usuario. NO toca el buffer de eventos: el cierre de sesión ya lo vació con la identidad
@@ -191,10 +196,17 @@ class AnalyticsManager(
         metrics = mutableMapOf()
     }
 
-    /** Registra un evento de analítica (modelo GA: nombre + params). */
-    fun track(name: String, params: Map<String, Any?>? = null) {
+    /** Registra un evento de analítica (modelo GA: nombre + params), con el mini-service activo. */
+    fun track(name: String, params: Map<String, Any?>? = null) = track(name, params, getMiniService())
+
+    /**
+     * Same, but [miniService] replaces the active mini-service as the event's tag (null = no
+     * tag). For a page_view, which belongs to the mini-service active when its screen was
+     * entered, not when it is written (DD-674). Mirror of Web `track(name, params, { miniService })`.
+     */
+    fun track(name: String, params: Map<String, Any?>?, miniService: String?) {
         val merged = LinkedHashMap<String, Any?>()
-        getMiniService()?.let { merged["mini_service"] = it }
+        miniService?.let { merged["mini_service"] = it }
         params?.let { merged.putAll(it) }
         val obj = if (merged.isEmpty()) null else JsonObject(merged.mapValues { anyToJsonElement(it.value) })
         val reachedBatch = lock.withLock {

@@ -27,6 +27,13 @@
       "title": "Tell us what you think of this product",
       "events": ["rate_product"]
     },
+    "rate-delay": {
+      "publicKey": "bsNoFwaMnL6Vf4gV33zG4VAJzZMHgg9o",
+      "popupOptionId": "4d4d7670-d9bb-11f1-97c9-9dba6957ad78",
+      "describe": "event rate_product + Delay (seconds) 8 in the Admin (trigger.delaySeconds): shows 8 s after the event, cancelled by navigating away; simple survey",
+      "title": "Thanks for rating the product",
+      "events": ["rate_product"]
+    },
     "help-click": {
       "publicKey": "ll3lGXsyQYiPgeZfaN7HDgIkQBoLj0x2",
       "popupOptionId": "55443dd0-d2e7-11f1-ab43-833369eb683b",
@@ -164,6 +171,39 @@
       "popupOptionId": "1dc592a0-d904-11f1-a5b0-45f433fd27de",
       "describe": "DD-70 release gate: time_on_page 3 s + segments.path /checkout, survey 'DD-70 gate · survey SDK 2.2.38' (3df976b0, copy of SDK Test App · Complex, es/en/pl) pinned in the Admin to MagicSurvey 3.4.0 = @magicfeedback/native 2.2.38. Do not unpin.",
       "title": "DD-70 · survey SDK 2.2.38"
+    },
+    "survey-sdk-2.2.39": {
+      "publicKey": "haIobNX67m60rT087tJRZdc4pLAsChsZ",
+      "popupOptionId": "d6843040-e367-11f1-8538-1f39264f70c7",
+      "describe": "DD-70 release gate: time_on_page 3 s + segments.path /checkout, survey 'DD-70 gate · survey SDK 2.2.39' (6ad7a4d0, copy of the 2.2.38 gate survey; the copy keeps es/en but drops the Polish translations, so the flow answers in Spanish) pinned in the Admin to MagicSurvey 3.4.1 = @magicfeedback/native 2.2.39. Do not unpin.",
+      "title": "DD-70 · survey SDK 2.2.39"
+    },
+    "survey-sdk-2.2.44": {
+      "publicKey": "LGlMZ9RmOaJzHEmOscjVkTdI9OeJjdso",
+      "popupOptionId": "e54746f0-e982-11f1-8474-874017427078",
+      "describe": "DD-70 release gate: time_on_page 3 s + segments.path /checkout, survey 'DD-70 gate · survey SDK 2.2.44' (9c10c100, copy of the 2.2.39 gate survey, es/en, so the flow answers in Spanish) pinned in the Admin to MagicSurvey 3.12.0 = @magicfeedback/native 2.2.44. Do not unpin.",
+      "title": "DD-70 · survey SDK 2.2.44"
+    },
+    "visual-dark-style": {
+      "publicKey": "WE3Q7sJewMuYHviETMMu4HpJe6iYXiaU",
+      "popupOptionId": "78440990-e3fa-11f1-9c6f-17a06cbcb430",
+      "describe": "DD-248: event visual_dark_style, popup theme light, survey «SDK Test App · Simple · Dark Style (DD-248)» (dark Style colours): the popup and the survey must turn dark by themselves",
+      "title": "Visual · Dark Style",
+      "events": ["visual_dark_style"]
+    },
+    "visual-dark-colours": {
+      "publicKey": "RyPG9jFWe71q8eCSyvOtGKDfLhCKmueF",
+      "popupOptionId": "78bdf480-e3fa-11f1-9c6f-17a06cbcb430",
+      "describe": "DD-248/DD-240: event visual_dark_colours, survey «SDK Test App · Simple · Dark colours (DD-248)»: light Style with the optional dark colours, for appearance Dark/Light",
+      "title": "Visual · Dark colours",
+      "events": ["visual_dark_colours"]
+    },
+    "lemu-qa-exact": {
+      "publicKey": "prkai2m0PVnaZuF3JLwiokBmURqWPrKy",
+      "popupOptionId": "c7b6ec50-e750-11f1-b311-a76c350916fe",
+      "describe": "Exact DEV copy of a client's 'DAILY / QA' popup on event `trigger` as in prod on 23-nov-2026: no title or message, centered, cooldown 0/0/0, path /, no lang. Survey 2b7c6a90 (da) = copy of the client's QA survey: 0-10 rating right to left, text with AI follow-up, single choice 1-4 random, stars, info page with a long unbroken word, long text; client logo large, progress 'X of Y'.",
+      "title": null,
+      "events": ["trigger"]
     }
   }
 }

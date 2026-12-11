@@ -96,6 +96,13 @@ class TrackingManager(
         return id
     }
 
+    /**
+     * DD-1060: `true` cuando el user_id es el anónimo del SDK (el host no pasó userId). El API no
+     * crea contacto CRM para él en `GET /sdk/{key}/popups`; lo crea el primer evento de popup.
+     * Espejo de `isAnonymous()` en `src/tracking/tracking-manager.ts`.
+     */
+    fun isAnonymous(): Boolean = enabled && clientUserId.isNullOrBlank()
+
     /** `true` solo en la primera sesión tras crear el user_id propio del SDK. */
     fun isNewUser(): Boolean = userWasJustCreated
 

@@ -362,7 +362,14 @@
               "type": "null"
             }
           ]
-        }
+        },
+        "size": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blockPage": {}
       },
       "required": []
     },
@@ -572,6 +579,14 @@
       },
       "required": []
     },
+    "models.Appearance": {
+      "x-kotlin": "models.Appearance",
+      "enum": [
+        "System",
+        "Light",
+        "Dark"
+      ]
+    },
     "models.AutoTrack": {
       "type": "object",
       "x-kotlin": "models.AutoTrack",
@@ -749,13 +764,6 @@
           ],
           "x-kotlin": "Boolean?"
         },
-        "autoTrack": {
-          "$ref": "#/definitions/models.AutoTrack",
-          "x-kotlin": "AutoTrack"
-        },
-        "screenName": {
-          "x-kotlin": "((String) -> String?)?"
-        },
         "metadata": {
           "type": [
             "object",
@@ -765,6 +773,31 @@
             "x-kotlin": "Any"
           },
           "x-kotlin": "Map<String, Any>?"
+        },
+        "appearance": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/models.Appearance",
+              "x-kotlin": "Appearance?"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "key": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "x-kotlin": "String?"
+        },
+        "autoTrack": {
+          "$ref": "#/definitions/models.AutoTrack",
+          "x-kotlin": "AutoTrack"
+        },
+        "screenName": {
+          "x-kotlin": "((String) -> String?)?"
         }
       },
       "required": []
@@ -953,6 +986,13 @@
       },
       "required": []
     },
+    "models.PopupSize": {
+      "x-kotlin": "models.PopupSize",
+      "enum": [
+        "Small",
+        "Regular"
+      ]
+    },
     "models.Position": {
       "x-kotlin": "models.Position",
       "enum": [
@@ -960,7 +1000,9 @@
         "TopRight",
         "BottomLeft",
         "BottomRight",
-        "Center"
+        "Center",
+        "Top",
+        "Bottom"
       ]
     },
     "models.Segments": {
@@ -1031,6 +1073,17 @@
               "type": "null"
             }
           ]
+        },
+        "size": {
+          "$ref": "#/definitions/models.PopupSize",
+          "x-kotlin": "PopupSize"
+        },
+        "blockPage": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "x-kotlin": "Boolean?"
         }
       },
       "required": []
@@ -1069,10 +1122,15 @@
         "targetId": {
           "type": "string",
           "x-kotlin": "String"
+        },
+        "delaySeconds": {
+          "type": "number",
+          "x-kotlin": "Double"
         }
       },
       "required": [
-        "targetId"
+        "targetId",
+        "delaySeconds"
       ]
     },
     "models.Trigger.Event": {
@@ -1082,10 +1140,15 @@
         "name": {
           "type": "string",
           "x-kotlin": "String"
+        },
+        "delaySeconds": {
+          "type": "number",
+          "x-kotlin": "Double"
         }
       },
       "required": [
-        "name"
+        "name",
+        "delaySeconds"
       ]
     },
     "models.Trigger.Exit": {
@@ -1106,10 +1169,15 @@
         "percentage": {
           "type": "integer",
           "x-kotlin": "Int"
+        },
+        "delaySeconds": {
+          "type": "number",
+          "x-kotlin": "Double"
         }
       },
       "required": [
-        "percentage"
+        "percentage",
+        "delaySeconds"
       ]
     },
     "models.Trigger.TimeOnPage": {
@@ -1119,10 +1187,15 @@
         "seconds": {
           "type": "number",
           "x-kotlin": "Double"
+        },
+        "delaySeconds": {
+          "type": "number",
+          "x-kotlin": "Double"
         }
       },
       "required": [
-        "seconds"
+        "seconds",
+        "delaySeconds"
       ]
     },
     "models.TriggerConditionStatus": {

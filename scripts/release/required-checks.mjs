@@ -22,13 +22,15 @@
 import { appendFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
-import { releasePullFrom } from './metadata.mjs';
+import { latestRun, releasePullFrom } from './metadata.mjs';
 import { evaluateOverride, labelledBy, overrideNotes } from './override.mjs';
 
 export const REQUIRED_CHECKS = [
   { name: 'Release dry run', match: (n) => n === 'Release dry run' },
   // Como job de un workflow reutilizable, GitHub lo llama "<job que llama> / Android · SDK local".
-  // Exacto tras el "/": "… / Visual regression · Android · SDK local" (DD-28) es otro check.
+  // Exacto tras el "/": "… / Visual regression · Android · SDK local" (DD-28) es otro check, y
+  // "… / Android · SDK local · 2/4" es una de las partes en paralelo: el check requerido es el job
+  // que las resume (test-apps.yml, android-local / ios-local), verde solo si todas lo están.
   { name: 'Test apps (release build) · Android', match: (n) => /(^|\/ )Android · SDK local$/.test(n) },
   { name: 'Test apps (release build) · iOS', match: (n) => /(^|\/ )iOS · SDK local$/.test(n) },
   // Regresión visual (DD-28): capturas iguales a las baselines aprobadas. Un cambio visual sin
@@ -37,12 +39,10 @@ export const REQUIRED_CHECKS = [
   { name: 'Visual regression · iOS', match: (n) => /(^|\/ )Visual regression · iOS · SDK local$/.test(n) },
 ];
 
-/** El check-run más reciente de cada check requerido, o `missing`. */
+/** El check-run más reciente de cada check requerido (ver `latestRun`), o `missing`. */
 export function requiredChecksFrom(checkRuns = []) {
   return REQUIRED_CHECKS.map(({ name, match }) => {
-    const last = checkRuns
-      .filter((c) => match(c.name ?? ''))
-      .sort((a, b) => String(b.started_at ?? '').localeCompare(String(a.started_at ?? '')))[0];
+    const last = latestRun(checkRuns.filter((c) => match(c.name ?? '')));
     return { name, conclusion: last ? (last.conclusion ?? last.status) : 'missing', url: last?.html_url ?? null };
   });
 }

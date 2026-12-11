@@ -5,7 +5,8 @@
 #
 # env: DEVICE (simulator UDID / adb serial, optional), RECORD=1 (one video per flow),
 #      FLOWS (space-separated flow files relative to test-apps/maestro; default: all),
-#      MONITOR_SCENARIO (synthetic monitor failure test, maestro/monitor; passed to the flows).
+#      MONITOR_SCENARIO (synthetic monitor failure test, maestro/monitor; passed to the flows),
+#      DRIVER_RESTARTS (iOS: simulator reboots per run when Maestro's driver does not start; 6).
 # Per flow it writes Maestro's output and a JUnit report; for the run, the device log with the
 # app's [lab] lines. Exit code != 0 when a flow fails, when the expected-failure test passes, or
 # when anything in the log points at the production API.
@@ -14,6 +15,7 @@ set -uo pipefail
 PLATFORM=$1 SDK=$2 OUT=$(mkdir -p "$3" && cd "$3" && pwd)
 RECORD=${RECORD:-0}
 DEVICE=${DEVICE:-}
+DRIVER_RESTARTS_LEFT=${DRIVER_RESTARTS:-6}
 cd "$(dirname "$0")/../maestro"
 export MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
 mkdir -p "$OUT/maestro" "$OUT/junit" "$OUT/videos"
@@ -25,15 +27,37 @@ basic_installed() {
   else xcrun simctl get_app_container "${DEVICE:-booted}" com.deepdots.basicapp > /dev/null 2>&1; fi
 }
 
-# Device log: what CI keeps as "the run's log".
-if [ "$PLATFORM" = android ]; then
-  adb_cmd logcat -c
-  adb_cmd logcat -v time > "$OUT/device.log" 2>&1 &
-else
-  xcrun simctl spawn "${DEVICE:-booted}" log stream --level info --style compact \
-    --predicate 'subsystem == "com.deepdots.testapp" OR process == "NordlyTestApp"' > "$OUT/device.log" 2>&1 &
-fi
-LOG_PID=$!
+# Device log: what CI keeps as "the run's log". Appended, so a restart keeps what came before.
+start_device_log() {
+  if [ "$PLATFORM" = android ]; then
+    adb_cmd logcat -v time >> "$OUT/device.log" 2>&1 &
+  else
+    xcrun simctl spawn "${DEVICE:-booted}" log stream --level info --style compact \
+      --predicate 'subsystem == "com.deepdots.testapp" OR process == "NordlyTestApp"' >> "$OUT/device.log" 2>&1 &
+  fi
+  LOG_PID=$!
+}
+# The log stream can die mid-run (iOS 16.4 simulator, 0.7.11: "Child process terminated with
+# signal 9" after 10 min while the flows ran 30 more; Android: logcat "read: unexpected EOF!"),
+# and the DD-70 check below reads the log. After each flow: if it is gone, append what the device
+# still keeps since the flow started (logcat buffer / unified log) and start it again.
+log_mark() { if [ "$PLATFORM" = android ]; then adb_cmd shell date +%m-%d\ %H:%M:%S.000 | tr -d '\r'; else date '+%Y-%m-%d %H:%M:%S'; fi; }
+ensure_device_log() { # <time the flow started, from log_mark>
+  kill -0 "$LOG_PID" 2>/dev/null && return 0
+  echo "::warning::[lab] device log stream stopped: recovering the flow's lines and restarting it"
+  if [ -n "${1:-}" ]; then
+    if [ "$PLATFORM" = android ]; then
+      adb_cmd logcat -d -v time -T "$1" >> "$OUT/device.log" 2>&1
+    else
+      xcrun simctl spawn "${DEVICE:-booted}" log show --info --style compact --start "$1" \
+        --predicate 'subsystem == "com.deepdots.testapp" OR process == "NordlyTestApp"' >> "$OUT/device.log" 2>&1
+    fi
+  fi
+  start_device_log
+}
+[ "$PLATFORM" = android ] && adb_cmd logcat -c
+: > "$OUT/device.log"
+start_device_log
 
 start_recording() {
   [ "$RECORD" = 1 ] || return 0
@@ -125,17 +149,77 @@ reboot_if_driver_timeout() { # <maestro output>
   xcrun simctl boot "$dev" && xcrun simctl bootstatus "$dev" -b > /dev/null
 }
 
+# Android: `launchApp: clearState` force-stops the app left open by the previous flow. The
+# system finishes removing that task about 1 s later ("Destroy timeout of remove-task") and
+# kills whatever process the app has then: if the new launch has already started, Android kills
+# it and the flow sees a blank screen (monitor 11-nov, monitor-submit on both tries). Stop the
+# app here and wait until its task is gone, so clearState has nothing left to remove.
+settle_android_app() {
+  [ "$PLATFORM" = android ] || return 0
+  adb_cmd shell am force-stop com.deepdots.testapp > /dev/null 2>&1 || true
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10; do
+    adb_cmd shell dumpsys activity activities 2>/dev/null | grep -q 'A=[0-9]*:com.deepdots.testapp' || break
+    sleep 0.5
+  done
+  sleep 1
+}
+
+# rate-delay (trigger.delaySeconds 8 in DEV): the popup must show >= 6 s after the event, measured
+# from the app's own log lines of this flow (from line <from> of device.log). Maestro cannot time
+# it: on a slow CI simulator its steps took up to 20 s.
+check_popup_delay() { # <first device.log line of the flow>
+  sleep 2 # the log stream lags behind the app a little
+  local gap msg
+  gap=$(tail -n +"$1" "$OUT/device.log" | python3 -I -c '
+import re, sys
+def t(line):
+    m = re.search(r"(\d\d):(\d\d):(\d\d(?:\.\d+)?)", line)
+    return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+event = None
+for line in sys.stdin:
+    if "triggerEvent(rate_product)" in line:
+        event = t(line)
+    elif "[lab] popup shown" in line and event is not None:
+        print(round(t(line) - event, 1))
+        break
+')
+  if [ -z "$gap" ]; then msg="no popup after the rate_product event in the device log"
+  elif awk -v g="$gap" 'BEGIN { exit !(g >= 6) }'; then echo "[lab] rate-delay: popup ${gap} s after the event (delaySeconds 8)"; return 0
+  else msg="popup ${gap} s after the event, expected about 8 s (trigger.delaySeconds ignored)"; fi
+  echo "[lab] rate-delay: $msg"
+  junit_case rate-delay error "$msg"
+  echo "[Failed] rate-delay ($msg)" >> "$OUT/maestro/rate-delay.txt"
+  return 1
+}
+
 run_flow() { # <flow file> -> exit code of maestro
   local name; name=$(basename "$1" .yaml)
+  ensure_device_log
+  local mark; mark=$(log_mark)
   local net; net=$(sed -n 's/^# network: *//p' "$1")
   [ -n "$net" ] && { echo "[lab] $name: network $net"; wait_online; set_network $net; }
   local text; text=$(sed -n 's/^# text-size: *//p' "$1")
   [ -n "$text" ] && { echo "[lab] $name: text size $text"; set_text_size "$text"; }
+  settle_android_app
   start_recording "$name"
-  rm -f "$OUT/junit/$name.xml"
-  maestro_cmd test $DRIVER_OPTS -e SDK_VERSION="$SDK" -e MONITOR_SCENARIO="${MONITOR_SCENARIO:-}" --format junit --output "$OUT/junit/$name.xml" \
-    --test-output-dir "$OUT/maestro/$name" "$1" > "$OUT/maestro/$name.txt" 2>&1
-  local code=$?
+  local from; from=$(( $(wc -l < "$OUT/device.log" 2>/dev/null || echo 0) + 1 ))
+  local code
+  while :; do
+    rm -f "$OUT/junit/$name.xml"
+    maestro_cmd test $DRIVER_OPTS -e SDK_VERSION="$SDK" -e ANDROID_API="${ANDROID_API:-}" -e MONITOR_SCENARIO="${MONITOR_SCENARIO:-}" --format junit --output "$OUT/junit/$name.xml" \
+      --test-output-dir "$OUT/maestro/$name" "$1" > "$OUT/maestro/$name.txt" 2>&1
+    code=$?
+    # iOS: the driver not starting is not a result of the flow, so it does not use up one of the
+    # flow's tries. It comes in streaks (release validation 0.7.12: four in a row on iOS 16.4,
+    # then fine after the next reboot), so reboot and start the same try again, within a budget
+    # for the whole run so a dead simulator cannot eat the job's timeout.
+    [ "$code" != 0 ] && [ "$PLATFORM" = ios ] && grep -q 'IOSDriverTimeoutException' "$OUT/maestro/$name.txt" \
+      && [ "$DRIVER_RESTARTS_LEFT" -gt 0 ] || break
+    DRIVER_RESTARTS_LEFT=$((DRIVER_RESTARTS_LEFT - 1))
+    echo "[lab] $name: Maestro iOS driver did not start, rebooting and starting the flow again ($DRIVER_RESTARTS_LEFT reboots left)"
+    reboot_if_driver_timeout "$OUT/maestro/$name.txt"
+  done
   # Maestro writes no JUnit when it cannot start (e.g. the iOS driver did not come up): write one
   # with the error, so the flow reads as failed and not as "not run" in the results.
   if [ "$code" != 0 ] && [ ! -s "$OUT/junit/$name.xml" ]; then
@@ -145,6 +229,9 @@ run_flow() { # <flow file> -> exit code of maestro
     junit_case "$name" error "${msg:-Maestro exited with code $code and no output}"
   fi
   stop_recording "$name"
+  ensure_device_log "$mark"
+  # rate-delay: the delay is measured in the app's log, not by Maestro's pace.
+  if [ "$code" = 0 ] && [ "$name" = rate-delay ] && ! check_popup_delay "$from"; then code=1; fi
   [ -n "$net" ] && set_network full none
   [ -n "$text" ] && set_text_size default
   return $code
@@ -289,9 +376,15 @@ if knows_survey_sdk; then
     name=$(basename "$f" .yaml)
     case "$name" in survey-sdk-*) ;; *) continue ;; esac
     v=${name#survey-sdk-}
-    printf '%s\n' "${failed[@]}" | grep -qx "$name" && continue
+    # ${failed[@]+...}: bash 3.2 (macOS) treats an empty array as unbound under set -u.
+    printf '%s\n' ${failed[@]+"${failed[@]}"} | grep -qx "$name" && continue
     if grep -aqF "[MagicFeedback] survey-sdk $v assigned" "$OUT/device.log"; then
       echo "[lab] survey SDK $v assigned (JS + CSS) in $name"
+    elif grep -aqF "[MagicFeedback] survey-sdk $v bundled" "$OUT/device.log"; then
+      # A published SDK whose vendored version is <v> (0.7.13+ vendors 2.2.44) draws it from
+      # its own copy (same_as_bundled): still <v>, JS and CSS. A real fallback logs the vendored
+      # version, which is a different number, so it still fails above.
+      echo "[lab] survey SDK $v bundled by this SDK (same as assigned) in $name"
     else
       echo "::error::[lab] FAIL $name: the survey was not drawn with $v ($(grep -aoE '\[MagicFeedback\] survey-sdk [0-9.]+ [a-z]+' "$OUT/device.log" | tail -1))"
       failed+=("$name")

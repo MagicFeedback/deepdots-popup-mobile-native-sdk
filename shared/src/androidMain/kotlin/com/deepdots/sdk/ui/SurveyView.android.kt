@@ -14,8 +14,7 @@ import android.webkit.WebViewClient
 import android.view.MotionEvent
 import android.view.View
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -24,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import android.webkit.ConsoleMessage
 import com.deepdots.sdk.models.PopupFont
+import com.deepdots.sdk.models.Theme
 import org.json.JSONObject
 
 /**
@@ -40,17 +40,25 @@ actual fun SurveyView(
     onController: (SurveyController) -> Unit,
     font: PopupFont?,
     surveySdkVersion: String?,
+    colorMode: Theme?,
 ) {
     var loading by remember { mutableStateOf(true) }
+    // El WebView y su puente se crean una sola vez (factory), pero PopupView pasa un `onEvent`
+    // nuevo en cada recomposición: el que ve el idioma del survey tras el `loaded`. Sin esto el
+    // puente se quedaba con el primero y los avisos (respuesta obligatoria, email inválido, error
+    // al enviar) salían en el idioma del host aunque el resto del chrome siguiera al survey.
+    val currentOnEvent by rememberUpdatedState(onEvent)
     Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(520.dp)
+        // Todo el hueco que PopupView le da al survey (un alto fijo, el que dice el survey hasta
+        // el techo de la tarjeta). Antes eran 520dp fijos: en una tablet el hueco es más alto, el
+        // WebView se quedaba en 520dp y debajo, hasta Enviar, quedaba una franja en blanco con
+        // la escala cortada (Lemvigh-Müller, tablet Samsung, 0-10 en lista).
+        modifier = Modifier.fillMaxSize()
     ) {
-        // Tamaño explícito: sin él el AndroidView mide wrap_content y, mientras el survey no
-        // pinta nada (cargando, o si falla la carga), el WebView se queda con alto 0. Un WebView
-        // de alto 0 pinta su fondo sin recortar encima de lo que Compose dibujó antes, y tapaba
-        // la cabecera del popup con la X: sin survey no había forma de cerrarlo desde la UI.
+        // Tamaño explícito (el del padre, nunca wrap_content): con wrap_content, mientras el
+        // survey no pinta nada (cargando, o si falla la carga), el WebView se queda con alto 0. Un
+        // WebView de alto 0 pinta su fondo sin recortar encima de lo que Compose dibujó antes, y
+        // tapaba la cabecera del popup con la X: sin survey no había forma de cerrarlo.
         AndroidView(modifier = Modifier.matchParentSize(), factory = { ctx ->
             WebView.setWebContentsDebuggingEnabled(true)
             val assetSize = try { ctx.assets.open("magicfeedback/magicfeedback-sdk.browser.js").use { it.available() } } catch (e: Exception) { -1 }
@@ -85,7 +93,7 @@ actual fun SurveyView(
                                 payload.put("message", message)
                                 json.put("payload", payload)
                             }
-                            onEvent(json.toString())
+                            currentOnEvent(json.toString())
                         }
                         // NOTE: do NOT match on "required" alone — magicfeedback's debug logs
                         // emit question metadata like "required: true" which triggers a false
@@ -145,7 +153,7 @@ actual fun SurveyView(
                         } else if (name == "before_submit") {
                             loading = true
                         }
-                        onEvent(event)
+                        currentOnEvent(event)
                     }
                 }, "DeepdotsBridge")
                 val html = buildMagicFeedbackHtml(
@@ -157,6 +165,7 @@ actual fun SurveyView(
                     isIOS = false,
                     font = font,
                     surveySdkVersion = surveySdkVersion,
+                    colorMode = colorMode,
                 )
                 loadDataWithBaseURL("https://magicfeedback.app/", html, "text/html", "utf-8", null)
             }
@@ -168,7 +177,11 @@ actual fun SurveyView(
                 override fun startForm() { webView.post { webView.evaluateJavascript(SurveyActionsJs.startForm, null) } }
             })
             webView
-        }, update = {})
+        }, update = { view ->
+            // Follows the card when the survey Style or the app mode changes it (DD-246, DD-240);
+            // otherwise the first (theme) colour stays behind the survey (DD-248).
+            view.setBackgroundColor(backgroundColor.toArgb())
+        })
         DisposableEffect(Unit) { onDispose { } }
     }
 }

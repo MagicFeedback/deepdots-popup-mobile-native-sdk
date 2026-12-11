@@ -4,7 +4,215 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.8.2 - 2026-12-10
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+### Changed
+- **The SDK's anonymous id is marked in `GET /sdk/{key}/popups` (DD-1060).** When the host passes no `userId` (in `metadata` or `setUserId()`), the request carries `anonymous=true` next to the filter. The API then serves the popups without creating a CRM contact for that device; the contact is created on the first popup event. Before, every phone that opened the app became a contact (`Contact <uuid>`), even if no popup was ever shown (Lemu: 7.3k in a week). An older API ignores the parameter. `PopupsService.fetchPopupsResponse(publicKey, filter, anonymous)` is new, with a default that calls the two-argument one, so custom services keep compiling. Same behaviour as the web SDK. Needs MagicFeedback_API (DD-1060).
+
+## 0.8.1 - 2026-12-09
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+### Added
+- **"Collect analytics" switch per app (DD-828).** The SDK reads the app's switch from the `X-Deepdots-Collect-Analytics` header of `GET /sdk/{key}/popups`. When it is `false` nothing goes to `POST /sdk/feedback` (sessions, screens, events, metrics, crashes) and the IP geolocation lookup is skipped; popups, their answers and contacts keep working. The value is remembered, so the next start sends nothing until the API confirms; when it is turned on again, what was held is sent. No header (older API) means on. `PopupsService.fetchPopupsResponse` is new, with a default built on `fetchPopups`, so custom services keep compiling. Same behaviour as the web SDK. Needs MagicFeedback_API#1055.
+
+## 0.8.0 - 2026-12-03
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+- `InitOptions.key`: one app key for analytics, popups and contacts (DD-592). The app key of an Analytics integration replaces `popupOptions.publicKey` and `analytics` (`AnalyticsKeys(publicKey, integration)`). `InitOptions(key = "...")` is enough. The old keys keep working and win when passed. Swift apps keep compiling: a secondary constructor keeps the previous parameter list. Needs the API that resolves the app key (MagicFeedback_API#963) in production before release.
+
+- **page_view carries the right mini-service (DD-674).** A `deepdots_page_view` is tagged with the mini-service that was active when its screen was **entered**, not when it is written (on leaving the screen). If the host calls `enterMiniService`/`exitMiniService` before `setPath()`, the screen before a mini-service got its tag and the service's own last screen lost it. A mini-service entered partway through a screen is counted from the next screen. Other events keep the mini-service active when they happen. Same change as the web popup SDK.
+
+- **Survey shown and completed go to analytics (DD-633).** With `analytics` set and tracking on, a popup that is really shown sends `deepdots_survey_shown` and a finished survey sends `deepdots_survey_completed`, both with `survey_id` and `popup_id`, so App Analytics can compute survey participation (completed / shown). Before, they only went as SHOWED/COMPLETED to the popups API. Not sent with tracking off; the popups API post is unchanged. Same change as the web popup SDK.
+
+- **Release notes list every supported version (DD-654).** The "Survey SDK supported" line (`scripts/release/survey-compat.mjs`, checked by the release gate) printed the first and last version, so "2.2.38–2.2.48" read as if 2.2.40 to 2.2.47 worked too. It now lists them: `2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2)`. The 0.7.15 line is corrected here; older entries keep the line they were released with. Tooling only, no change in the SDK. Same change as the web popup SDK.
+
+- **Popup answered after login left no impression (DD-714).** `setUserId()` now fetches the
+  popups again with the new id. The backend creates the user's popup sessions on that GET; without
+  it, SHOWED / PARTIAL / COMPLETED of a user who logged in after `init()` got 406 "Popup session
+  not found", so the Admin showed no impressions and the server cooldown never started. Triggers
+  fired while the GET is in flight are kept and replayed, a late response of the previous fetch is
+  ignored, and auto-launch timers are re-armed with the new definitions.
+
+## 0.7.15 - 2026-11-30
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2); bundled: 2.2.48.
+
+### Added
+
+- **Popup size (DD-334).** `style.size: "small"` caps the card at 300dp; `regular` (the default)
+  keeps 420dp as before. The survey Style width can't widen a small card.
+- **Popup that doesn't block the app (DD-334).** `style.blockPage: false` with a position other
+  than `center`: no scrim, and touches outside the card reach the app (the card and its buttons
+  keep theirs). `true`, `center`, or no `blockPage` keep blocking as before. On iOS such a popup is
+  mounted over the top view controller instead of presented as a full-screen modal, which takes
+  every touch. New positions `top` and `bottom` (centred horizontally), as in the Admin and web.
+
+### Changed
+
+- **Surveys SDK 2.2.47** (`@magicfeedback/native`, from 2.2.44), vendored on Android and from the
+  CDN on iOS (`MAGICFEEDBACK_VERSION`), also accepted when the Admin assigns it. A page's jump
+  rules are now checked in the order set in the Admin, with "Otherwise" last (DD-483); before, the
+  oldest rule won when two matched. Also 2.2.45 (dynamic surveys: email check, base question
+  settings, exclusive answers) and 2.2.46 (open-question follow-up asked while typing). The survey
+  stylesheet stays on popup-sdk 1.22.0 (`POPUP_SDK_CSS_VERSION`, the 2.2.44 sheet): 2.2.45–2.2.47
+  only add the long-word wrap (already in this SDK, see below) and the field-level error spacing
+  of dynamic surveys.
+- **Surveys SDK 2.2.48** (from 2.2.47), vendored and from the CDN, also accepted when the Admin
+  assigns it. The AI follow-up question now carries the survey language, and matrix questions
+  show translated rows (DD-495). Prod survey frontend 3.12.2 is built with 2.2.48. No CSS change,
+  so the stylesheet stays on popup-sdk 1.22.0. 2.2.47 leaves the accepted list: no prod survey
+  release uses it (only DEV 3.13.2), and popup-sdk 1.22.0 has no 2.2.47 sheet, so it could not
+  load as assigned anyway. A survey assigned to 2.2.47 is drawn with the vendored 2.2.48.
+
+### Fixed
+
+- **Long words wrap inside the survey.** A word or URL with no spaces in a question title,
+  subtitle or info page now breaks onto the next line instead of running off the right side of
+  the card (Lemvigh-Müller, step 5 of their QA survey). Only a word that does not fit is broken.
+
+- **Popup exclusions by email, domain or attribute on the first screen (DD-561).** `init()` with
+  `contactAttributes` sent the contact (`POST /sdk/popups/contact`) at the same time as the popups
+  request, so on a user's first screen the server could not apply the DD-333 exclusions by email,
+  domain or attribute yet. When the attributes are new or changed, the popups request now waits for
+  the contact POST, at most 1.5 s (`CONTACT_SYNC_TIMEOUT_MS`); a slow or failed POST never blocks
+  the popups. Unchanged attributes or no `contactAttributes`: no wait. Same as web.
+
+## 0.7.14 - 2026-11-23
+
+Survey SDK supported: 2.2.38–2.2.44 (survey frontend 3.4.1–3.6.0); bundled: 2.2.44.
+
+### Added
+
+- **The progress bar can count answered questions (DD-210).** With `style.progressMode:
+  "completed"` the bar starts at 0 %, shows "2 of 5 answered" on question 3, does not move while
+  an AI follow-up is open, and shows 100 % ("5 of 5 answered") on the thank-you screen. Missing or
+  `"current"` keeps today's bar. Same rules as the web popup and the survey link.
+
+### Fixed
+
+- **The question stays in view with the keyboard open on small phones.** With the survey fitted
+  to the card (see below), centring the focused text field pushed the question text out of
+  view on a 360x640 screen. The survey now scrolls the question block (question text and the
+  first line of the field) to the top, and only the field when even that does not fit.
+- **The end of the survey is no longer hidden when the popup has a logo.** The survey area took
+  72 % of the card without counting the logo, progress bar, message or error banner. With a logo
+  the middle of the card overflowed and scrolled on its own, but a finger on the survey only
+  scrolls the WebView, so the bottom of the survey stayed under the footer: the last number of a
+  0-10 list, the last option of a question, and on iPhone the text field with the keyboard open
+  (Lemvigh-Müller, Galaxy S21/S25 and iPhone 17). The survey now gets the height that is left in
+  the card and scrolls inside. Android and iOS.
+- **The logo folds away while the keyboard is open.** On text questions the card shrinks with the
+  keyboard and the logo kept its space, so the question text went out of view. The logo comes back
+  when the keyboard closes. Android and iOS.
+- **iPads are reported as iOS.** On iPad `UIDevice.systemName` is "iPadOS", so `deepdots_sdk`
+  said `android@<version>` and analytics batches had `platform: android`. Both now say `ios`.
+
+### Tests
+
+- **Key popup checks on real devices (DD-273).** Open popup, X / Send / Back with a finger-like
+  tap, keyboard over the text question and the survey filling its slot on a tablet, as Android
+  instrumented tests with the real WebView (`shared/src/androidInstrumentedTest`) and as XCUITest
+  on NORDLY (`test-apps/ios/NordlyDeviceChecks`). New workflow `testlab.yml` runs them in Firebase
+  Test Lab on a fixed device list (`testlab/devices.json`) only on release PRs and by hand, with a
+  10 min timeout, no retries and the billed minutes in the job summary. No change to the SDK
+  itself: the build only gains the instrumented test set-up.
+
+## 0.7.13 - 2026-11-19
+
+Survey SDK supported: 2.2.38–2.2.44 (survey frontend 3.4.1–3.6.0); bundled: 2.2.44.
+
+### Added
+
+- **Light / dark popup and survey from the app (DD-240).** New `InitOptions.appearance`
+  (`Appearance.System`, `Light`, `Dark`) and `DeepdotsPopups.setAppearance()` / `getAppearance()`.
+  `null` (default) keeps today's behaviour: the survey Style colours decide (DD-246). `System`
+  follows the device (Android `uiMode`, iOS `traitCollection`); the popup frame also recolours
+  while it is open, the survey takes the mode when the popup opens. In dark the card, primary
+  button and progress bar use the Style's optional `dark` colours (DD-239), else the Style colour
+  if it is already dark, else a default dark palette (light primary button with dark text). The
+  survey gets the mode (`mode` option of the survey SDK, DD-238; older survey SDKs ignore it) and
+  iOS no longer forces a light WebView when the mode is dark. `appearance` is the last
+  `InitOptions` parameter and the previous full constructor stays, so existing Swift
+  `InitOptions(...)` calls keep compiling. Asked by Danske Spil (DD-236).
+
+### Changed
+
+- **Surveys SDK 2.2.44** (`@magicfeedback/native`, from 2.2.39), vendored on Android and from the
+  CDN on iOS (`MAGICFEEDBACK_VERSION`), also accepted when the Admin assigns it. It brings the
+  survey dark palette (DD-238): a dark Style, the forced mode from `appearance` (DD-240) or the
+  Style's `dark` colours (DD-239) render the questions dark. Also Catalan, star colour, subtitle
+  alignment, end screens (2.2.40–2.2.43). The survey stylesheet comes from popup-sdk 1.22.0
+  (`POPUP_SDK_CSS_VERSION`, from 1.19.0), the first one with the 2.2.44 CSS: **publish popup-sdk
+  1.22.0 before releasing this**, or the WebView asks for a stylesheet that does not exist yet.
+
+### Fixed
+
+- **Band above the survey on a dark card (DD-248).** On iOS the page behind the survey kept its
+  default colour (white, or black when the app forces dark), so a strip showed above the first
+  question on a dark card. The page and the WebView background now follow the card colour.
+- **Thank-you text on a dark card (DD-248).** The default "Thank you for your feedback!" kept the
+  survey's light-mode grey on a dark card. It now takes the survey's text colours (light on dark).
+
+- **Popup text follows the Style background, not the theme (DD-246).** Title, close X, progress
+  text and the progress track now pick black or white from the luminance of the final card
+  background (dark below WCAG luminance 0.2, the same cut the survey uses since DD-238). A dark
+  `boxBackgroundColor` with theme Light used to give black text on dark.
+  `style.theme` only sets the default background when the Style has none.
+
+### Tests
+
+- **UI tests on the JVM, no emulator (DD-269, DD-270).** Robolectric + Compose UI test + Roborazzi
+  in `androidUnitTest`. The X, Send and Back of the popup are tapped like a real finger (down, a
+  small move, up): with the backdrop of 0.7.2–0.7.11 these taps were lost (DD-209), and the tests
+  fail on that code. The survey must fill its whole slot (the 520 dp fixed height left white space
+  on tablets), and the popup is compared with reference screenshots on a small phone, a tall phone
+  and a tablet in portrait and landscape. CI runs `verifyRoborazziDebug`. No SDK behaviour change;
+  the backdrop modifier is now `internal` so the tests can use it.
+
+## 0.7.12 - 2026-11-17
+
+Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.1–3.6.0); bundled: 2.2.39. Compatibility table: docs.deepdots.com/popup-native/reference/survey-compatibility/.
+
+### Added
+
+- **Catalan (`ca`) popup texts.** Buttons, progress, aria-labels and error notices in Catalan;
+  `ca`/`ca-ES` resolve to it. Same strings as the web SDK. Catalan is not an official EU language;
+  asked for in the v2.2.29 review.
+
+### Fixed
+
+- **The popup's X, Send, Back and Start respond to a real finger again.** Since 0.7.2 the dimmed
+  backdrop consumed every touch so it would not reach the host app. The card with the buttons is
+  a child of that backdrop, and when a parent consumes the small movements a finger always makes
+  between pressing and lifting, the button cancels the click. On real phones the native buttons
+  often did nothing (the survey itself, in the WebView, still answered), so the popup could not
+  be closed or moved past a page that needs Send. Automated taps have no movement, which is why
+  the test suites did not see it. The backdrop now receives the touches without consuming them:
+  they still stop at the popup (the host app does not get them) and the buttons work. Both
+  Android and iOS. Reported by Lemvigh-Müller on Galaxy S25 (Android 16 and 17).
+- **Tablets: the survey uses the whole height the popup gives it.** The survey's WebView had a
+  fixed height of 520dp. On a tablet the popup has more room than that, so the survey stopped at
+  520dp, a 0-10 scale shown as a list was cut in the middle (it had to be scrolled inside) and a
+  band of white space stayed between it and Send. The WebView now fills its area, up to the
+  popup's maximum height as before. Phones were not affected (their area is below 520dp). Both
+  Android and iOS. Reported by Lemvigh-Müller on a Samsung tablet.
+- **The text box stays in view when the keyboard opens.** With the keyboard open the popup is
+  lifted above it and its survey area gets shorter; a text question under a long title (small
+  phones, large font sizes) was left below the visible part, so the user typed without seeing
+  the text. The survey now scrolls the focused field into view when its area shrinks or a field
+  gets focus. Both Android and iOS.
+
+## 0.7.11 - 2026-11-07
+
 Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.1); bundled: 2.2.39. Compatibility table: docs.deepdots.com/popup-native/reference/survey-compatibility/.
+
+0.7.10 was tagged but never published (the release workflow stopped before publishing because
+of a release-gate bug, fixed below), so this version is the first with these changes on Maven
+Central and SPM. Upgrade from 0.7.9 straight to it.
 
 ### Added
 
@@ -37,9 +245,8 @@ Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.1); bundled: 2.2.39. 
   loads that version's survey CSS (the popup-sdk's vendored `survey-css/<v>.css` at
   `POPUP_SDK_CSS_VERSION`, in place of the usual stylesheet) and then that exact
   `@magicfeedback/native` from jsDelivr, then unpkg. If the CSS or the JS fails, the usual CSS and
-  the vendored JS come back together. ⚠️ The per-version sheets exist from popup-sdk 1.19.0: with
-  `POPUP_SDK_CSS_VERSION` 1.18.0 every assignment falls back to the vendored version, so bump it
-  with the 1.19.0 release. An invalid version is always logged, the choice only with `debug`.
+  the vendored JS come back together (the per-version sheets exist from popup-sdk 1.19.0). An
+  invalid version is always logged, the choice only with `debug`.
   New `PopupDefinition.surveySdkVersion` (last parameter, default null).
 - **Release gate for the assignable survey SDK versions (DD-70).** Every version of
   `SUPPORTED_SURVEY_SDK_VERSIONS` other than `MAGICFEEDBACK_VERSION` has a Maestro flow
@@ -48,9 +255,7 @@ Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.1); bundled: 2.2.39. 
   requires both. The flow answers the survey with that version, and `run-maestro.sh` fails it
   unless the device log has `[MagicFeedback] survey-sdk <v> assigned` (the SDK logs it, println /
   NSLog, once
-  that version's CSS and JS are in). It runs in the full suite of the release PR (`local`), so the
-  0.7.10 release only passes once `POPUP_SDK_CSS_VERSION` points at a popup-sdk with `survey-css/`
-  (1.19.0).
+  that version's CSS and JS are in). It runs in the full suite of the release PR (`local`).
 
 - **The popup's own texts in the 24 official EU languages (DD-67).** `DefaultLabels` (buttons,
   progress counter, follow-up badge, accessibility descriptions and notices) now translates
@@ -84,27 +289,53 @@ Survey SDK supported: 2.2.38–2.2.39 (survey frontend 3.4.1); bundled: 2.2.39. 
   from an empty required question (`SEND_FAILED`, 2.2.37), and it gets the survey changes since
   2.2.31: the 24 official EU languages, the email `Option/Alt + 2` shortcut, typed submit
   errors, rating and choice layout options. The survey stylesheet now comes from popup-sdk
-  1.18.0 (`POPUP_SDK_CSS_VERSION`, from 1.10.0), the copy of the 2.2.37 CSS; the email @ button
-  (`assets.atButton`, 2.2.38) shows unstyled until a popup-sdk with the 2.2.39 CSS is published
-  and pinned here.
+  1.19.0 (`POPUP_SDK_CSS_VERSION`, from 1.10.0), the copy of the 2.2.39 CSS, so the email @ button
+  (`assets.atButton`) is styled too.
 
 ### Fixed
+
+- **Error notices in the survey's language (DD-67).** The required-answer, invalid-email and
+  submit-error notices stayed in the language the host gave at start-up (`provideLang`, English
+  without it), while the buttons and the close label already followed the survey: a Danish survey
+  showed "Luk pop op" next to "Please answer the required question to continue.". The WebView
+  bridge kept the first event handler, from before the survey's language arrived; it now always
+  calls the current one (`rememberUpdatedState`, Android and iOS).
 
 - **The popup understands the survey's error codes.** The surveys SDK (`@magicfeedback/native`
   2.2.37+) sends a `code` with each submit error; the popup only looked at the text, so any
   error containing "No response" read as "required question" (also a send the API did not
   save) and every other error showed the generic message. The popup now reads the code, like the
   Web SDK: `REQUIRED` shows the required message, the new `INVALID_EMAIL` (2.2.39) shows "Please
-  enter a valid email address." (translated in the 12 languages), and the rest show the submit
-  error. Without a code it keeps matching the text. It applies once the pinned surveys SDK
-  (`MAGICFEEDBACK_VERSION`, 2.2.31 today) is raised to a version that sends codes. Asked by
-  Lemvigh-Müller: an email with a typo showed "Please answer the question".
+  enter a valid email address." (translated in all 28 locales), and the rest show the submit
+  error. Without a code it keeps matching the text. Asked by Lemvigh-Müller: an email with a typo
+  showed "Please answer the question".
 - **A failed popups download is retried instead of losing the popup for the session.** At
   start-up the SDK downloads the popups of the public key; taps and events that arrive before
   are kept and replayed. If that request failed once (for example a brief loss of signal at
   start-up), the SDK dropped them and never tried again, so no popup showed until the next app
   start. The request is now retried twice (after 2 s and 5 s) and the pending taps and events
   are kept until the last attempt. Found while investigating the release validation on Android 8.
+
+- **The "Delay (seconds)" set in the Admin is honoured for every trigger type** (reported by
+  MOM: an event trigger with a 60 s delay showed the popup at once). `event`, `click`, `scroll`
+  and `time_on_page` ignored `trigger.delaySeconds`, and `exit` read its delay from `value`, which
+  the Admin saves as 0 (the delay lives in `delaySeconds`), so exit popups made in the Admin never
+  waited. Now the delay counts from the moment the trigger fires (for `time_on_page`, after the
+  time on page; for `exit`, on the next screen as before). Exit popups made before `delaySeconds`
+  existed, with the delay in `value`, keep working. While a popup waits: firing the same trigger
+  again neither restarts nor duplicates it; `setPath()` to another screen or `onBackground()`
+  cancels it; and when it is due everything is checked again (segments, language, cooldowns), it
+  is dropped if the same popup was shown in the meantime, and if another popup is open it is
+  skipped without effects, as before. 0 or no delay = at once, as before. Pending delays live in
+  memory only. Parity with web 1.19.0. `Trigger.TimeOnPage`, `Scroll`, `Event` and `Click` gain a
+  `delaySeconds` property; their old constructors stay (also from Swift). Tests:
+  `TriggerDelayTest`, `TriggerDelayApiPayloadTest`; Maestro `rate-delay` and `rate-delay-cancel` (DEV scenario `rate-delay`,
+  event + 8 s).
+
+- **Release gate: a skipped check no longer hides the result that was tested.** Editing a release
+  pull request after it was merged starts the release check again with its jobs skipped, and the
+  publish workflow took that skipped "Release dry run" as the result. The gate now takes the
+  latest run that was not skipped (`latestRun` in `scripts/release/metadata.mjs`).
 
 ## 0.7.9 - 2026-11-04
 
