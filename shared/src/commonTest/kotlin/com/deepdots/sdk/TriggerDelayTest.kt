@@ -197,6 +197,16 @@ class TriggerDelayTest {
     }
 
     @Test
+    fun background_detected_by_the_platform_cancels_it_too() = runBlocking {
+        val sdk = createSdk(listOf(popup("p-rating", listOf(Trigger.Event("RATING", 0.3)))))
+        sdk.triggerEvent("RATING")
+        sdk.autoBackground()
+        sdk.autoForeground()
+        delay(500)
+        assertTrue(sdk.debugQueuedPopupIds().isEmpty())
+    }
+
+    @Test
     fun dropped_if_the_survey_was_completed_while_waiting() = runBlocking {
         val sdk = createSdk(
             listOf(
