@@ -4,6 +4,10 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.9.1 - 2026-12-14
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.
+
 ### Fixed
 
 - **Release notes: 0.9.0 survey line.** The "Survey SDK supported" line of 0.9.0 did not list survey frontend 3.14.6, which the release gate checks against the registry, so the 0.9.0 release was blocked. The line now lists it. Release tooling only, no change in the SDK.
