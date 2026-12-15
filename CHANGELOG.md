@@ -4,6 +4,8 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.9.2 - 2026-12-15
+
 ### Changed
 
 - **Tracking off now deletes the stored identity (DD-1273).** Turning tracking off
