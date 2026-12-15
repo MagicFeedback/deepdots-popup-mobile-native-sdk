@@ -1,0 +1,18 @@
+{
+  "version": "0.9.2",
+  "status": "PASSED",
+  "platforms": {
+    "iOS": "PASSED",
+    "Android": "PASSED"
+  },
+  "failures": [],
+  "knownIssues": {},
+  "counts": {
+    "executions": 432,
+    "passed": 409,
+    "retried": 1,
+    "failed": 0,
+    "skipped": 23,
+    "known": 0
+  }
+}
