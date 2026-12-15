@@ -3,7 +3,7 @@
 **SDK:** Deepdots native popup SDK **0.9.1** (Android `com.deepdots.sdk:shared-android:0.9.1` · iOS `DeepdotsSDK-SPM` 0.9.1)  
 **Validation date:** 2026-12-15  
 **Platforms:** iOS / Android  
-**Overall status:** **FAILED**  
+**Overall status:** **PASSED**  
 **Report type:** Automated release validation, generated from the CI test results (no manual edits)
 
 ---
@@ -12,23 +12,17 @@
 
 SDK 0.9.1 was validated as published (Maven Central and Swift Package Manager) inside dedicated native test applications that integrate the SDK the same way a customer app does.
 
-Results ([CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/49348617497/attempts/2)):
+Results ([CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/49348617497/attempts/3)):
 
 - **432** automated test executions on **16** configurations (7 iOS, 9 Android)
-- **408** passed (6 on the automatic retry)
-- **1** failed
+- **409** passed (4 on the automatic retry)
+- **0** failed
 - **23** not applicable on that platform
 - Manual pass on real devices: **pending** (section 7)
 
-**iOS:** FAILED · **Android:** PASSED
+**iOS:** PASSED · **Android:** PASSED
 
-**Validation status:** **FAILED**
-
-### Failures
-
-| Platform | Configuration | Test | Detail |
-|---|---|---|---|
-| iOS | iOS 16.4 iPhone SE (3rd generation) Debug | lang-en-hidden | xcuitest.installer.LocalXCTestInstaller$IOSDriverTimeoutException: iOS driver not ready in time, consider increasing timeout by configuring MAESTRO_DRIVER_STARTUP_TIMEOUT env variable |
+**Validation status:** **PASSED**
 
 ## 2. Test Results
 
@@ -40,7 +34,7 @@ Results ([CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-
 | Event and click triggers | PASS | PASS |
 | Exit triggers | PASS | PASS |
 | Re-display rules (cooldown) | PASS | PASS |
-| Audience segmentation by language | **FAIL** | PASS |
+| Audience segmentation by language | PASS | PASS |
 | Popup opening and closing | PASS | PASS |
 | Survey rendering, interactions and submission | PASS | PASS |
 | Navigation and app lifecycle (background / foreground, rotation) | PASS | PASS |
@@ -59,10 +53,10 @@ Results ([CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-
 | audience-lang | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | checkout-time | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | close-with-keyboard | pass | pass | pass | pass | pass | pass | pass | pass | retry | pass | pass | pass | pass | retry | pass | pass |
-| exit-checkout | pass | pass | pass | pass | pass | pass | pass | pass | pass | retry | pass | pass | pass | pass | pass | pass |
+| exit-checkout | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | help-click | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
-| lang-da-shows | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
-| lang-en-hidden | pass | pass | pass | pass | pass | pass | pass | pass | pass | error | pass | pass | pass | pass | pass | pass |
+| lang-da-shows | pass | pass | pass | pass | pass | pass | pass | pass | pass | retry | pass | pass | pass | pass | pass | pass |
+| lang-en-hidden | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | lifecycle | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | missing-navigation | expected | expected | expected | expected | expected | expected | expected | expected | expected | expected | expected | expected | expected | expected | expected | expected |
 | not-on-cart | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
@@ -74,14 +68,14 @@ Results ([CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-
 | rate-delay-cancel | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | rate-product | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | rate-product-close | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
-| rating-labels | pass | pass | pass | pass | pass | pass | pass | pass | pass | retry | pass | pass | pass | pass | pass | pass |
+| rating-labels | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | redisplay | pass | pass | retry | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | release-fixtures | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | slow-survey | skip | skip | pass | pass | pass | pass | pass | pass | pass | skip | skip | skip | skip | skip | skip | skip |
 | survey-missing | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | survey-sdk-2.2.38 | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 | survey-sdk-2.2.39 | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
-| survey-sdk-2.2.44 | pass | pass | pass | pass | pass | pass | pass | pass | pass | retry | pass | pass | pass | pass | pass | pass |
+| survey-sdk-2.2.44 | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass | pass |
 
 </details>
 
@@ -98,7 +92,7 @@ Results ([CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-
 | Android | API 34 | pixel_tablet (emulator) | debug | 0.9.1 | WebView 113.0.5672.136 | PASS |
 | Android | API 36 | pixel_6 (emulator) | debug | 0.9.1 | WebView 133.0.6943.137 | PASS |
 | Android | API 36 | pixel_6 (emulator) | release (R8) | 0.9.1 | WebView 133.0.6943.137 | PASS |
-| iOS | iOS-16-4 | iPhone SE (3rd generation) (simulator) | Debug · Xcode_16.4 | 0.9.1 | — | **FAIL** |
+| iOS | iOS-16-4 | iPhone SE (3rd generation) (simulator) | Debug · Xcode_16.4 | 0.9.1 | — | PASS |
 | iOS | iOS-17-5 | iPhone 15 (simulator) | Debug · Xcode_16.4 | 0.9.1 | — | PASS |
 | iOS | iOS-18-6 | iPad (A16) (simulator) | Debug · Xcode_16.4 | 0.9.1 | — | PASS |
 | iOS | iOS-18-6 | iPhone 16 Pro (simulator) | Debug · Xcode_16.4 | 0.9.1 | — | PASS |
@@ -131,7 +125,7 @@ The test system has to prove it catches real problems. These controls run in eve
 
 ## 6. Known Issues & Limitations
 
-**Known blocking issues:** see Failures in section 1.
+**Known blocking issues:** none identified.
 
 **Known non-blocking issues:**
 
@@ -163,9 +157,9 @@ The test system has to prove it catches real problems. These controls run in eve
 - **SDK version:** 0.9.1
 - **Release:** [GitHub release v0.9.1](https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/releases/tag/v0.9.1)
 - **Changelog:** [CHANGELOG](https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/blob/main/CHANGELOG.md)
-- **Test execution:** [CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/49348617497/attempts/2) (logs, screenshots and per-configuration artifacts)
+- **Test execution:** [CI run](https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/49348617497/attempts/3) (logs, screenshots and per-configuration artifacts)
 - **Validation date:** 2026-12-15
-- **Results file SHA-256:** `6407e2aa5ad2b941ff41bb094abbab61ebf5beeaa0d7879f146a0efcea7264bc`
+- **Results file SHA-256:** `116c7627a83a137f2c67495fac3b36ae0981de7d525a00064992bf81698f0414`
 
 ### Release notes 0.9.1
 

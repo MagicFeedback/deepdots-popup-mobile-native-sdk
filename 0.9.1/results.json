@@ -404,17 +404,17 @@
     "sdk": "0.9.1",
     "resolved": "0.9.1",
     "engine": "",
-    "outcome": "failure",
+    "outcome": "success",
     "run": "https://github.com/MagicFeedback/deepdots-popup-mobile-native-sdk/actions/runs/49348617497",
     "status": {
       "00-version": "pass",
       "audience-lang": "pass",
       "checkout-time": "pass",
       "close-with-keyboard": "pass",
-      "exit-checkout": "retry",
+      "exit-checkout": "pass",
       "help-click": "pass",
-      "lang-da-shows": "pass",
-      "lang-en-hidden": "error",
+      "lang-da-shows": "retry",
+      "lang-en-hidden": "pass",
       "lifecycle": "pass",
       "missing-navigation": "expected",
       "not-on-cart": "pass",
@@ -426,17 +426,16 @@
       "rate-delay-cancel": "pass",
       "rate-product": "pass",
       "rate-product-close": "pass",
-      "rating-labels": "retry",
+      "rating-labels": "pass",
       "redisplay": "pass",
       "release-fixtures": "pass",
       "slow-survey": "skip",
       "survey-missing": "pass",
       "survey-sdk-2.2.38": "pass",
       "survey-sdk-2.2.39": "pass",
-      "survey-sdk-2.2.44": "retry"
+      "survey-sdk-2.2.44": "pass"
     },
     "messages": {
-      "lang-en-hidden": "xcuitest.installer.LocalXCTestInstaller$IOSDriverTimeoutException: iOS driver not ready in time, consider increasing timeout by configuring MAESTRO_DRIVER_STARTUP_TIMEOUT env variable",
       "missing-navigation": "Assertion is false: \"Why did you leave the checkout?\" is visible"
     }
   },
