@@ -228,6 +228,20 @@ val options = InitOptions(
 - iOS (Swift): Kotlin default arguments are not exported, so pass `onFeedbackSession: nil` (or a
   closure taking a `FeedbackSession`) when you build `InitOptions`.
 
+### What the SDK sends with tracking off
+
+With `trackingEnabled = false` (in `InitOptions`, or after `setTrackingEnabled(false)`):
+
+- No user id and no session id.
+- No analytics events and no crash events.
+- No geolocation lookup.
+- The anonymous id the SDK stored on the device is deleted. Turning tracking on again starts a
+  new anonymous id.
+- Your `metadata` is always sent with the survey response, whatever the tracking setting.
+
+To run an anonymous popup: set `trackingEnabled = false`, turn geolocation off, and put no
+identity (`userId`, email, name) in `metadata`.
+
 ## 9. Full Examples (Android / iOS)
 - Android: `example-android/MainActivity.kt` shows Server mode init, path updates, event logging, and a fourth demo screen that fires `custom-event`.
 - iOS: `iosApp/DeepdotsDemo.swift` shows Server mode init, navigation-driven `setPath`, scroll reporting, exit, and a fourth demo screen that fires `custom-event`.

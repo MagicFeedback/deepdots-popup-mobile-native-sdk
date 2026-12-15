@@ -75,10 +75,27 @@ class TrackingManager(
     private var sessionId: String? = null
     private var userWasJustCreated = false
 
+    init {
+        if (!enabled) clearStoredIdentity()
+    }
+
     fun isTrackingEnabled(): Boolean = enabled
 
     fun setTrackingEnabled(enabled: Boolean) {
         this.enabled = enabled
+        if (!enabled) clearStoredIdentity()
+    }
+
+    /**
+     * DD-1273: con el tracking apagado el SDK no conserva la identidad en el dispositivo. Borra
+     * el user_id anónimo y su first_seen, el session_id cacheado y la marca de usuario nuevo. Al
+     * reactivar, `getUserId()` genera un id nuevo. No toca contactos, geo ni colas.
+     */
+    private fun clearStoredIdentity() {
+        storage.remove(StorageKeys.USER_ID)
+        storage.remove(StorageKeys.FIRST_SEEN)
+        sessionId = null
+        userWasJustCreated = false
     }
 
     /** Resuelve el user_id según la regla: cliente > persistido > generar+persistir. */

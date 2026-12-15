@@ -167,6 +167,18 @@ class DeepdotsPopupsSessionTest {
     }
 
     @Test
+    fun revoking_consent_deletes_the_stored_user_id() {
+        val storage = InMemoryStorage()
+        val s = sdk(storage = storage)
+        assertNotNull(s.getUserId())
+        assertNotNull(storage.getString("deepdots.user_id"))
+
+        s.setTrackingEnabled(false)
+
+        assertNull(storage.getString("deepdots.user_id"))
+    }
+
+    @Test
     fun granting_consent_after_init_with_tracking_off_emits_session_start() {
         val s = sdk(trackingEnabled = false)
         assertEquals(0, s.previewAnalytics().events.size)
