@@ -4,6 +4,19 @@ All notable changes to the Deepdots Popup SDK are documented in this file.
 
 ## Unreleased
 
+## 0.9.2 - 2026-12-15
+
+Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.
+
+### Changed
+
+- **Tracking off now deletes the stored identity (DD-1273).** Turning tracking off
+  (`setTrackingEnabled(false)`, or `init` with `trackingEnabled = false`) now also deletes the
+  anonymous id and the first seen date the SDK stored on the device. Turning tracking back on
+  starts a new anonymous id. Host `metadata` still travels with every survey response, so for an
+  anonymous popup set `trackingEnabled = false`, turn geolocation off and put no identity
+  (`userId`, email, name) in `metadata`.
+
 ## 0.9.1 - 2026-12-14
 
 Survey SDK supported: 2.2.38, 2.2.39, 2.2.44, 2.2.48 (survey frontend 3.4.1, 3.6.0, 3.12.2, 3.14.2, 3.14.6); bundled: 2.2.48.

@@ -49,7 +49,7 @@ Deepdots Popup SDK helps you:
 - Add Maven Central (already in demos) and depend on the published artifact:
 ```kotlin
 dependencies {
-    implementation("com.deepdots.sdk:shared-android:0.9.1")
+    implementation("com.deepdots.sdk:shared-android:0.9.2")
 }
 ```
 - Server mode uses your `publicKey` and remote popups. In the demo (`example-android/MainActivity.kt`), update `publicKey` and `metadata` (e.g., userId). Paths are set via `setPath("/home")`, `setPath("/detail/1")`, etc.
@@ -60,7 +60,7 @@ dependencies {
 ```
 
 ### iOS (Swift Package Manager - Binary) [Official]
-- Add package: `https://github.com/MagicFeedback/DeepdotsSDK-SPM`, version `0.9.1` (requires the release with `DeepdotsSDK-0.9.1.xcframework.zip` uploaded).
+- Add package: `https://github.com/MagicFeedback/DeepdotsSDK-SPM`, version `0.9.2` (requires the release with `DeepdotsSDK-0.9.2.xcframework.zip` uploaded).
 - **Recommended `Info.plist` key.** Add the following to your app's `Info.plist`. The popup is rendered with Compose Multiplatform, which uses this key to animate at 120 Hz on ProMotion devices. Without it the popup animates at 60 Hz. Before 0.7.2 the key was required (the app crashed when a popup opened without it):
   ```xml
   <key>CADisableMinimumFrameDurationOnPhone</key>
@@ -227,6 +227,20 @@ val options = InitOptions(
   `deepdots_session_id`, and the feedback can't be looked up by it.
 - iOS (Swift): Kotlin default arguments are not exported, so pass `onFeedbackSession: nil` (or a
   closure taking a `FeedbackSession`) when you build `InitOptions`.
+
+### What the SDK sends with tracking off
+
+With `trackingEnabled = false` (in `InitOptions`, or after `setTrackingEnabled(false)`):
+
+- No user id and no session id.
+- No analytics events and no crash events.
+- No geolocation lookup.
+- The anonymous id the SDK stored on the device is deleted. Turning tracking on again starts a
+  new anonymous id.
+- Your `metadata` is always sent with the survey response, whatever the tracking setting.
+
+To run an anonymous popup: set `trackingEnabled = false`, turn geolocation off, and put no
+identity (`userId`, email, name) in `metadata`.
 
 ## 9. Full Examples (Android / iOS)
 - Android: `example-android/MainActivity.kt` shows Server mode init, path updates, event logging, and a fourth demo screen that fires `custom-event`.
