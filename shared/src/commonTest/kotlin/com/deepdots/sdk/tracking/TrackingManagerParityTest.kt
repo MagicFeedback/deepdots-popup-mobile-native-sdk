@@ -30,6 +30,53 @@ class TrackingManagerParityTest {
         enabled = enabled,
     )
 
+    // ───────── DD-1273: tracking off borra la identidad ─────────
+
+    @Test
+    fun disabling_tracking_deletes_the_stored_identity() {
+        val storage = InMemoryStorage()
+        val m = mgr(storage)
+        assertNotNull(m.getUserId())
+        m.setSessionId("s-1")
+        assertNotNull(storage.getString(StorageKeys.FIRST_SEEN))
+
+        m.setTrackingEnabled(false)
+
+        assertNull(storage.getString(StorageKeys.USER_ID))
+        assertNull(storage.getString(StorageKeys.FIRST_SEEN))
+        assertNull(m.getUserId())
+        assertNull(m.getSessionId())
+        kotlin.test.assertFalse(m.isNewUser())
+    }
+
+    @Test
+    fun constructing_with_tracking_off_deletes_the_stored_identity() {
+        val storage = InMemoryStorage()
+        storage.putString(StorageKeys.USER_ID, "old-id")
+        storage.putString(StorageKeys.FIRST_SEEN, "123")
+
+        mgr(storage, enabled = false)
+
+        assertNull(storage.getString(StorageKeys.USER_ID))
+        assertNull(storage.getString(StorageKeys.FIRST_SEEN))
+    }
+
+    @Test
+    fun re_enabling_tracking_generates_a_new_persisted_user_id() {
+        val storage = InMemoryStorage()
+        val m = mgr(storage)
+        val old = m.getUserId()
+
+        m.setTrackingEnabled(false)
+        m.setTrackingEnabled(true)
+        val fresh = m.getUserId()
+
+        assertNotNull(fresh)
+        kotlin.test.assertNotEquals(old, fresh)
+        assertEquals(fresh, storage.getString(StorageKeys.USER_ID))
+        assertTrue(m.isNewUser())
+    }
+
     // ───────── user_id ─────────
 
     @Test
