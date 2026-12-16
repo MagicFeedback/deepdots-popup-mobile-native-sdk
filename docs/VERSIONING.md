@@ -114,7 +114,7 @@ node scripts/release.mjs prepare patch|minor|major
 release PR ──► dev       version bump + "## X.Y.Z - date"            (Version & changelog
                          + release/compatibility.json version         + Release dry run)
 node scripts/release.mjs tag     tag vX.Y.Z on dev
-release.yml              gate ─► tests ─► build once ─► smoke ─► Maven Central + SPM ─► GitHub Release ─► merge to main
+release.yml              gate ─► tests ─► build once ─► smoke ─► Maven Central + SPM ─► GitHub Release ─► PR to main
                          └─► Slack notice in #sdk-releases (slack-notify.yml)
 ```
 
@@ -137,6 +137,35 @@ release.yml              gate ─► tests ─► build once ─► smoke ─►
   #sdk-releases. The webhook is the `SDK_RELEASES_SLACK_WEBHOOK_URL` secret; without it the job
   only warns. Dry runs and releases that fail before publishing post nothing. To test it, run
   the workflow by hand ("Run workflow"): it posts the latest release with a "🧪 TEST" prefix.
+
+## `main` is protected: the release never writes to it (DD-1300)
+
+`main` requires a pull request with one approval and has no bypass, so `release.yml` never
+pushes to it. The order is:
+
+1. **Publish from the tag on `dev`.** The tag stays where it always was (on the release commit
+   in `dev`) and the workflow publishes to Maven Central, SPM and the GitHub Release from there. Publishing does not wait for anyone to
+   approve anything, so a protected `main` can never block or half-finish a release.
+2. **Then the workflow opens the PR to `main`.** The last step, `scripts/release/main-pr.sh`,
+   pushes the branch `release-to-main/vX.Y.Z` (at the tagged commit, not at dev's tip, which can
+   be ahead) and opens a PR `release-to-main/vX.Y.Z` → `main`. If the PR already exists it
+   updates its description; if `main` already has the commit it does nothing; older open release
+   PRs that this one contains are closed as superseded.
+3. **A person reviews and merges it** with **Create a merge commit** (not squash or rebase, or the
+   next release conflicts). The PR is only a sync: what was released is already live. Merging it (a person's push) redeploys the docs through `docs-pages.yml`.
+4. If the PR step fails the release is already published: fix the cause (usually the repository
+   setting below) and re-run the failed job, or open the PR by hand from `release-to-main/vX.Y.Z`.
+
+Requirements: *Settings > Actions > General > "Allow GitHub Actions to create and approve pull
+requests"* must be on, or the workflow cannot open the PR. Pull requests opened with the workflow
+token do not trigger other workflows: if `main` ever requires status checks, close and reopen the
+PR (or push to its branch yourself) to run them. The same commit already passed CI on `dev`.
+
+Nothing else writes to `main`: no other workflow or script pushes to it (the Pages and
+validation-report branches are separate branches).
+
+The SPM repo (`MagicFeedback/DeepdotsSDK-SPM`) is separate: the workflow still pushes `Package.swift`
+and the version tag there with `SPM_REPO_TOKEN`. Its branch protection is decided on its own.
 
 ## Supported versions
 
